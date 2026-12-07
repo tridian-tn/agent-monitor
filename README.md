@@ -141,7 +141,7 @@ These formats are undocumented and can change, so this limits what a change can 
 Anything that's caught and ignored should be passed to `Problems.Report` if it could mean
 a format has changed. Each kind of problem is logged once per run. Set `mayBeTemporary`
 for errors that happen in normal use, such as a locked file, and they're only logged if
-they happen on three polls in a row.
+the same file fails on three polls in quick succession.
 
 ## Claude Code status
 

@@ -12,7 +12,8 @@ public sealed class ProblemLog
     private const int MaxEntryLength = 1000;
     private const int RepeatsBeforeLogging = 3;
 
-    // Longer than the gap between polls, so consecutive failures count as one run of them.
+    // Longer than the gap between polls, so a failure that keeps coming back adds up even
+    // if the odd poll works.
     private static readonly TimeSpan RepeatGap = TimeSpan.FromSeconds(5);
 
     // Shorter than the gap between polls, so several failures in one poll count once.
@@ -24,7 +25,10 @@ public sealed class ProblemLog
 
     private readonly object _lock = new();
     private readonly HashSet<string> _logged = new();
-    private readonly Dictionary<string, (int Count, DateTimeOffset Last)> _repeats = new();
+
+    // Counted by kind and message, because the message names the file. Different files
+    // each being locked for a moment isn't a lasting problem.
+    private readonly Dictionary<(string Key, string Message), (int Count, DateTimeOffset Last)> _repeats = new();
 
     /// <param name="path">The file to write to</param>
     /// <param name="version">The app version to put on each entry</param>
@@ -46,7 +50,8 @@ public sealed class ProblemLog
     /// <param name="exception">The error behind it, if there was one</param>
     /// <param name="mayBeTemporary">
     /// True if this can happen in normal use, such as a file being locked while it's
-    /// written. It's then only logged if it keeps happening
+    /// written. It's then only logged if the same message comes up on three polls, each
+    /// within a few seconds of the last
     /// </param>
     public void Report(string key, string message, Exception? exception = null, bool mayBeTemporary = false)
     {
@@ -57,25 +62,30 @@ public sealed class ProblemLog
             if (_logged.Contains(key)) return;
 
             var now = _now();
-            if (mayBeTemporary && !IsPersistent(key, now)) return;
+            if (mayBeTemporary && !IsPersistent((key, message), now)) return;
 
-            _logged.Add(key);
-            _repeats.Remove(key);
-            Write(now, exception is null ? message : $"{message} ({exception.GetType().Name}: {exception.Message})");
+            // If the log itself can't be written, try again next time.
+            var entry = exception is null ? message : $"{message} ({exception.GetType().Name}: {exception.Message})";
+            if (Write(now, entry)) _logged.Add(key);
         }
     }
 
-    private bool IsPersistent(string key, DateTimeOffset now)
+    private bool IsPersistent((string Key, string Message) key, DateTimeOffset now)
     {
+        foreach (var (old, repeat) in _repeats)
+        {
+            if (now - repeat.Last > RepeatGap) _repeats.Remove(old);
+        }
+
         bool seen = _repeats.TryGetValue(key, out var previous);
         if (seen && now - previous.Last < SamePoll) return false;
 
-        int count = seen && now - previous.Last <= RepeatGap ? previous.Count + 1 : 1;
+        int count = seen ? previous.Count + 1 : 1;
         _repeats[key] = (count, now);
         return count >= RepeatsBeforeLogging;
     }
 
-    private void Write(DateTimeOffset now, string message)
+    private bool Write(DateTimeOffset now, string message)
     {
         // One line per entry, however the message was laid out.
         var line = message.ReplaceLineEndings(" ");
@@ -92,10 +102,11 @@ public sealed class ProblemLog
 
             var time = now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
             File.AppendAllText(FilePath, $"{time} [{_version}] {line}{Environment.NewLine}");
+            return true;
         }
         catch
         {
-            // There's nowhere left to report this.
+            return false; // there's nowhere left to report this
         }
     }
 }

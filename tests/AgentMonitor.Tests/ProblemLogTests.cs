@@ -77,7 +77,7 @@ public class ProblemLogTests : IDisposable
         {
             for (int i = 0; i < 5; i++)
             {
-                log.Report("locked", $"Locked {i}", mayBeTemporary: true);
+                log.Report("locked", "Locked", mayBeTemporary: true);
             }
 
             _now = _now.AddSeconds(1);
@@ -115,10 +115,30 @@ public class ProblemLogTests : IDisposable
     }
 
     [Fact]
-    public void Unwritable_log_is_ignored()
+    public void Temporary_failures_of_different_files_do_not_add_up()
     {
+        var log = Sut();
+        for (int i = 0; i < 5; i++)
+        {
+            log.Report("locked", $"Locked {i}", mayBeTemporary: true);
+            _now = _now.AddSeconds(1);
+        }
+
+        Assert.Empty(Lines());
+    }
+
+    [Fact]
+    public void Problem_is_written_later_if_the_log_could_not_be_written_at_first()
+    {
+        var log = Sut();
         Directory.CreateDirectory(_path); // a folder where the file should be
-        Sut().Report("a", "First");
+        log.Report("a", "First");
+
+        Directory.Delete(_path);
+        log.Report("a", "First");
+        log.Report("a", "First");
+
+        Assert.Single(Lines());
     }
 
     [Fact]
