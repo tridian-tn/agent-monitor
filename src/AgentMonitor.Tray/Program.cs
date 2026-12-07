@@ -1,3 +1,5 @@
+using AgentMonitor.Core.Diagnostics;
+
 namespace AgentMonitor.Tray;
 
 internal static class Program
@@ -11,6 +13,12 @@ internal static class Program
         // A second copy would send every notification twice.
         using var instance = new Mutex(initiallyOwned: false, InstanceMutexName, out bool isFirst);
         if (!isFirst) return;
+
+        Problems.Log = new ProblemLog(
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AgentMonitor", "problems.log"),
+            AboutForm.GetVersion());
 
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApplicationContext());

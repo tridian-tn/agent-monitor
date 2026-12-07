@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 
 namespace AgentMonitor.Tray;
@@ -98,8 +99,9 @@ internal static class SessionWindow
             using var process = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report($"open/{new Uri(uri).Scheme}", $"Couldn't open {uri}", ex);
             return false; // nothing is registered for the link
         }
     }

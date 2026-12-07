@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AgentMonitor.Core.Diagnostics;
 
 namespace AgentMonitor.Tray;
 
@@ -60,8 +61,9 @@ internal sealed class HookInstaller
                 ? HookInstallState.Installed
                 : HookInstallState.NeedsReinstall;
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("hooks/state", "Couldn't check whether hooks are installed", ex);
             return HookInstallState.NotInstalled;
         }
     }

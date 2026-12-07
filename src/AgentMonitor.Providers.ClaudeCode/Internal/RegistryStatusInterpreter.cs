@@ -1,3 +1,4 @@
+using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 
 namespace AgentMonitor.Providers.ClaudeCode.Internal;
@@ -32,8 +33,17 @@ internal sealed class RegistryStatusInterpreter : ISessionStatusInterpreter
             "idle" => Finished(record, "finished"),
             // The turn is over, but a command it started is still running in the background.
             "shell" => Finished(record, "finished, background command running"),
-            _ => _fallback.Interpret(record),
+            null => _fallback.Interpret(record),
+            _ => Unknown(record),
         };
+    }
+
+    private (SessionStatus Status, string? Detail, DateTimeOffset? LastActivity) Unknown(SessionRecord record)
+    {
+        Problems.Report(
+            $"claude/status/{record.Status}",
+            $"Claude Code {record.Version} reported a status we don't know: \"{record.Status}\"");
+        return _fallback.Interpret(record);
     }
 
     /// <summary>

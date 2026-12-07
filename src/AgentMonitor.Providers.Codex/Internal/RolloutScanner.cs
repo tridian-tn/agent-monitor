@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentMonitor.Core.Diagnostics;
 
 namespace AgentMonitor.Providers.Codex.Internal;
 
@@ -65,25 +66,36 @@ internal sealed class RolloutScanner
     {
         try
         {
-            string? first = File.ReadLines(path).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
-            if (first is null)
-                return null;
+            // Codex keeps the file open while the session is running, so reading it has to
+            // allow for another program writing to it.
+            using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+
+            string? first;
+            do
+            {
+                first = reader.ReadLine();
+            }
+            while (first is not null && string.IsNullOrWhiteSpace(first));
+
+            if (first is null) return null;
 
             using var doc = JsonDocument.Parse(first);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("type", out var t) || t.GetString() != "session_meta")
+            if (!root.TryGetProperty("type", out var t) || t.GetString() != "session_meta"
+                || !root.TryGetProperty("payload", out var p) || p.ValueKind != JsonValueKind.Object
+                || (Get(p, "session_id") ?? Get(p, "id")) is not { Length: > 0 } sessionId)
+            {
+                Problems.Report("codex/rollout-header", $"No session details at the start of {path}");
                 return null;
-            if (!root.TryGetProperty("payload", out var p) || p.ValueKind != JsonValueKind.Object)
-                return null;
-
-            string? sessionId = Get(p, "session_id") ?? Get(p, "id");
-            if (string.IsNullOrEmpty(sessionId))
-                return null;
+            }
 
             return new RolloutMeta(path, sessionId, Get(p, "cwd"), Get(p, "originator"));
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("codex/rollout-header-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
             return null;
         }
     }

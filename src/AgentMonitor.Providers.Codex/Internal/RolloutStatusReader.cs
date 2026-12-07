@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 
 namespace AgentMonitor.Providers.Codex.Internal;
@@ -75,11 +76,21 @@ internal sealed class RolloutStatusReader
             {
                 long start = Math.Max(0, length - window);
                 var last = ScanFrom(fs, start);
-                if (last.Type is not null || start == 0) return last;
+                if (last.Type is not null) return last;
+                if (start > 0) continue;
+
+                // Normal for a new session, but a long one should have started a turn by now.
+                if (length > TailBytes)
+                {
+                    Problems.Report("codex/no-turns", $"No turn events found in {path}");
+                }
+
+                return last;
             }
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("codex/rollout-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
             return (null, null);
         }
     }

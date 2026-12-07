@@ -51,7 +51,7 @@ internal sealed class AboutForm : Form
         CancelButton = ok;
     }
 
-    private static string GetVersion()
+    internal static string GetVersion()
     {
         var assembly = Assembly.GetEntryAssembly();
         return assembly?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion

@@ -1,3 +1,4 @@
+using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 
 namespace AgentMonitor.Core.Status;
@@ -38,9 +39,10 @@ public sealed class StatusAggregator
                         sessions.Add(session);
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 // Providers are meant to be resilient; never let one break the tray.
+                Problems.Report($"provider/{provider.Id}", $"Couldn't get {provider.DisplayName} sessions", ex);
             }
         }
 
