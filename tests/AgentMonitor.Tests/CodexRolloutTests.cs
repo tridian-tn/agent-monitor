@@ -57,6 +57,44 @@ public class CodexRolloutTests : IDisposable
         Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
     }
 
+    [Theory]
+    [InlineData(100_000)]
+    [InlineData(600_000)]
+    public void Long_turn_reads_as_working_when_its_start_is_outside_the_tail(int outputLength)
+    {
+        // Spread over many lines, as a real turn's output is.
+        var line = "{\"type\":\"response_item\",\"payload\":{\"type\":\"function_call_output\",\"output\":\""
+            + new string('x', 1000) + "\"}}\n";
+        var path = Write(
+            Event("task_complete") + "\n" + Event("task_started") + "\n"
+            + string.Concat(Enumerable.Repeat(line, outputLength / 1000)),
+            DateTime.UtcNow.AddMinutes(-2));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Theory]
+    [InlineData("interrupted", SessionStatus.Idle)]
+    [InlineData("budget_limited", SessionStatus.AwaitingInput)]
+    public void Aborted_turn_is_not_working_even_just_after_the_write(string reason, SessionStatus expected)
+    {
+        var path = Write(
+            Event("task_started") + "\n"
+            + "{\"type\":\"event_msg\",\"payload\":{\"type\":\"turn_aborted\",\"reason\":\"" + reason + "\"}}\n",
+            DateTime.UtcNow);
+
+        Assert.Equal(expected, _reader.Read(path, Window).Status);
+    }
+
+    [Fact]
+    public void Turn_started_after_an_abort_reads_as_working()
+    {
+        var path = Write(Event("turn_aborted") + "\n" + Event("task_started") + "\n",
+            DateTime.UtcNow.AddMinutes(-2));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
     [Fact]
     public void Approval_request_reads_as_awaiting()
     {

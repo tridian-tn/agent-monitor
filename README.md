@@ -58,6 +58,8 @@ turn. **Remove hooks**, in the same menu, takes them out again.
 If `settings.json` isn't valid JSON, the app shows an error and leaves the file alone.
 
 Codex doesn't need this, because its logs already record when turns start and finish.
+They don't record approval requests, though, so a Codex session waiting for approval
+shows as working.
 
 ### Menu options
 
@@ -195,14 +197,20 @@ Codex's files are read from `~/.codex`, or from `CODEX_HOME` if it's set.
 
 Status comes from the rollout logs at `sessions/YYYY/MM/DD/rollout-*.jsonl`, which
 record turn events explicitly. Only the last turn-lifecycle event counts: `task_started`,
-`task_complete` or an approval request. Other events, such as `token_count`, are ignored.
+`task_complete`, `turn_aborted` or an approval request. Other events, such as
+`token_count`, are ignored.
 
 | Condition | Status |
 |---|---|
 | The last turn-lifecycle event is `task_complete` | Awaiting you (finished) |
+| The last turn-lifecycle event is `turn_aborted`, because it hit its budget limit | Awaiting you |
+| The last turn-lifecycle event is `turn_aborted`, for any other reason | Idle (interrupted) |
 | The last turn-lifecycle event is an approval request | Awaiting you (needs approval) |
 | The last turn-lifecycle event is `task_started`, or the file was written in the last 6 seconds | Working |
 | Anything else | Unknown |
+
+Current versions of Codex leave approval requests out of the log, so that rule only
+applies if a version writes them.
 
 Sessions are found in one of two ways:
 
