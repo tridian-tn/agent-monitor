@@ -23,11 +23,16 @@ internal sealed class AttentionTracker
 
     private readonly TimeSpan _freshWindow;
     private readonly Dictionary<string, WaitingSession> _waiting = new();
+    private DateTimeOffset _lastEvaluated;
 
     /// <summary>What we remember about a session that's waiting for you.</summary>
     private sealed class WaitingSession
     {
+        /// <summary>When it was last evaluated as waiting.</summary>
         public DateTimeOffset LastWaiting { get; set; }
+
+        /// <summary>Its LastActivity at that point.</summary>
+        public DateTimeOffset? LastActivity { get; set; }
 
         public bool IsSeen { get; set; }
 
@@ -57,7 +62,18 @@ internal sealed class AttentionTracker
     {
         var awaiting = sessions.Where(s => s.Status == SessionStatus.AwaitingInput).ToList();
 
-        foreach (var session in awaiting) Remember(session).LastWaiting = now;
+        foreach (var session in awaiting)
+        {
+            // If it's back from a gap with newer activity, it's finished again since.
+            var waiting = Remember(session);
+            bool wasAway = waiting.LastWaiting != _lastEvaluated;
+            if (wasAway && session.LastActivity > waiting.LastActivity) waiting.IsAnnounced = false;
+
+            waiting.LastWaiting = now;
+            waiting.LastActivity = session.LastActivity;
+        }
+
+        _lastEvaluated = now;
 
         // Forget sessions that have gone back to work or been gone for a while, so a later
         // finish is treated as a brand-new ping.
@@ -115,6 +131,7 @@ internal sealed class AttentionTracker
         var waiting = Remember(session);
         waiting.IsSeen = true;
         waiting.SeenActivity = session.LastActivity;
+        waiting.IsAnnounced = false; // so the next finish pings
     }
 
     private WaitingSession Remember(AgentSession session)

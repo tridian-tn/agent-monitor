@@ -134,14 +134,32 @@ public class AttentionTrackerTests
     }
 
     [Fact]
-    public void Seen_session_pings_if_it_finishes_again_between_polls()
+    public void Session_that_finishes_again_while_it_is_hidden_pings()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Awaiting(Now)));
+        Assert.Empty(Pings(tracker, 2));
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 3, Awaiting(Now.AddSeconds(2))));
+    }
+
+    [Fact]
+    public void Session_that_keeps_waiting_does_not_ping_when_its_time_moves()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Awaiting(Now)));
+        Assert.Empty(Pings(tracker, 2, Awaiting(Now.AddSeconds(2))));
+    }
+
+    [Fact]
+    public void Seen_session_pings_if_it_finishes_again_before_the_next_poll()
     {
         var tracker = new AttentionTracker(Fresh);
         Pings(tracker, 1, Awaiting(Now));
         tracker.Acknowledge(Awaiting(Now));
-        Pings(tracker, 2, Awaiting(Now));
 
-        Assert.Equal(new[] { "s1" }, Pings(tracker, 3, Awaiting(Now.AddSeconds(3))));
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 2, Awaiting(Now.AddSeconds(2))));
     }
 
     [Fact]
