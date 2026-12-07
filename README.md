@@ -76,6 +76,15 @@ shows as working.
 | **Flash green circle when ready** | On | Shows a large green circle in the top-right corner of the active monitor for about five seconds when a session starts waiting for you. |
 | **Start with Windows** | Off | Starts the app when you sign in. |
 
+### If something looks wrong
+
+The app carries on when it can't read something, and notes the problem in
+`%LocalAppData%\AgentMonitor\problems.log`. To see it, right-click the icon and choose
+**Open problem log**. The item is greyed out if there haven't been any problems.
+
+Claude Code and Codex can change their files at any time, so this is the first place to
+look if a session is missing or shows the wrong status.
+
 ### Moving the app
 
 Hooks and **Start with Windows** both store the app's full path. After moving the
@@ -94,6 +103,7 @@ These files may be left behind, and you can delete them:
 - `%USERPROFILE%\.claude\agent-monitor`: session status files from precise mode.
 - `%USERPROFILE%\.claude\settings.json.bak`: the settings backup.
 - `%AppData%\AgentMonitor`: the app's saved settings.
+- `%LocalAppData%\AgentMonitor`: the problem log.
 
 ---
 
@@ -127,6 +137,11 @@ see on your machine and checks the hook interpreter against a running `claude` p
 
 Each provider keeps its knowledge of the tool's file formats in its `Internal/` folder.
 These formats are undocumented and can change, so this limits what a change can break.
+
+Anything that's caught and ignored should be passed to `Problems.Report` if it could mean
+a format has changed. Each kind of problem is logged once per run. Set `mayBeTemporary`
+for errors that happen in normal use, such as a locked file, and they're only logged if
+they happen on three polls in a row.
 
 ## Claude Code status
 

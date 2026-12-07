@@ -1,3 +1,4 @@
+using AgentMonitor.Core.Diagnostics;
 using Microsoft.Data.Sqlite;
 
 namespace AgentMonitor.Providers.Codex.Internal;
@@ -31,8 +32,9 @@ internal sealed class ThreadDbScanner
             CopySnapshot(_paths.StateDbPath, tempDb);
             return Query(tempDb, (now - window).ToUnixTimeMilliseconds());
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("codex/database", $"Couldn't read {_paths.StateDbPath}", ex, mayBeTemporary: true);
             return null; // unreadable / locked / schema drift -> fall back
         }
         finally

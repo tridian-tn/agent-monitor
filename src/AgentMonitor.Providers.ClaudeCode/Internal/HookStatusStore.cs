@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AgentMonitor.Core.Diagnostics;
 
 namespace AgentMonitor.Providers.ClaudeCode.Internal;
 
@@ -40,8 +41,9 @@ internal sealed class HookStatusStore
                 file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             return JsonSerializer.Deserialize<HookStatusRecord>(stream);
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("claude/hook-read", $"Couldn't read {file}", ex, mayBeTemporary: true);
             return null;
         }
     }

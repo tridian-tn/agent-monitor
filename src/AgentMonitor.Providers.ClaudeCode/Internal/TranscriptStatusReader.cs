@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 
 namespace AgentMonitor.Providers.ClaudeCode.Internal;
@@ -24,6 +25,9 @@ namespace AgentMonitor.Providers.ClaudeCode.Internal;
 internal sealed class TranscriptStatusReader
 {
     private const int TailBytes = 64 * 1024;
+
+    // The first prompt's attachments alone can be several hundred KB.
+    private const int ExpectReplyBytes = 1024 * 1024;
 
     public (SessionStatus Status, string? Detail, DateTimeOffset? LastActivity) Read(
         string path, TimeSpan workingWindow, TimeSpan idleThreshold)
@@ -83,11 +87,21 @@ internal sealed class TranscriptStatusReader
             {
                 long start = Math.Max(0, length - window);
                 var (found, stopReason, timestamp) = ScanFrom(fs, start);
-                if (found || start == 0) return (stopReason, timestamp);
+                if (found) return (stopReason, timestamp);
+                if (start > 0) continue;
+
+                // Normal for a new session, but a long one should have had a reply by now.
+                if (length > ExpectReplyBytes)
+                {
+                    Problems.Report("claude/no-assistant", $"No assistant records found in {path}");
+                }
+
+                return (null, null);
             }
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("claude/transcript-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
             return (null, null);
         }
     }

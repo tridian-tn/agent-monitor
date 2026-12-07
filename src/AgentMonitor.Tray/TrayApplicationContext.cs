@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 using AgentMonitor.Core.Status;
 using AgentMonitor.Providers.ClaudeCode;
@@ -180,6 +182,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         menu.Items.Add(flash);
 
+        var log = new ToolStripMenuItem("Open problem log") { Enabled = File.Exists(Problems.Log?.FilePath) };
+        log.Click += (_, _) => OpenLog();
+        menu.Items.Add(log);
+
         var about = new ToolStripMenuItem("About…");
         about.Click += (_, _) =>
         {
@@ -193,6 +199,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += (_, _) => ExitThread();
         menu.Items.Add(exit);
+    }
+
+    private static void OpenLog()
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(Problems.Log!.FilePath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Could not open the log:\n{ex.Message}",
+                "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private static bool SafeStartupEnabled()

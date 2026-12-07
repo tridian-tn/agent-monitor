@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AgentMonitor.Core.Diagnostics;
 
 namespace AgentMonitor.Tray;
 
@@ -39,9 +40,10 @@ internal sealed class AppSettings
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Unreadable or malformed settings fall back to defaults.
+            Problems.Report("settings/load", $"Couldn't read {path}, so using the default settings", ex);
         }
 
         return new AppSettings { FilePath = path };
@@ -56,9 +58,10 @@ internal sealed class AppSettings
                 Directory.CreateDirectory(dir);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
         }
-        catch
+        catch (Exception ex)
         {
             // Best-effort; persistence is a convenience, not a requirement.
+            Problems.Report("settings/save", $"Couldn't save settings to {FilePath}", ex);
         }
     }
 
