@@ -55,6 +55,8 @@ This adds four hooks to your Claude Code `settings.json` and saves the previous
 version as `settings.json.bak`. Running sessions pick up the change on their next
 turn. **Remove hooks**, in the same menu, takes them out again.
 
+If `settings.json` isn't valid JSON, the app shows an error and leaves the file alone.
+
 Codex doesn't need this, because its logs already record when turns start and finish.
 
 ### Menu options
@@ -67,9 +69,9 @@ Codex doesn't need this, because its logs already record when turns start and fi
 
 ### Moving the app
 
-Hooks and **Start with Windows** both store the app's full path. Before moving the
-folder, remove the hooks and untick **Start with Windows**, then set them up again
-from the new location.
+Hooks and **Start with Windows** both store the app's full path. After moving the
+folder, run the app from its new location and choose **Install hooks** again, which
+replaces the old ones. Then untick **Start with Windows** and tick it again.
 
 ### Uninstall
 
