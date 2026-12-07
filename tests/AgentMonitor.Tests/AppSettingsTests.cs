@@ -27,7 +27,7 @@ public class AppSettingsTests : IDisposable
     }
 
     [Fact]
-    public void Save_then_Load_round_trips_the_value()
+    public void Save_then_Load_round_trips_each_value()
     {
         var settings = AppSettings.Load(_path);
         settings.FlashOnReady = false;
@@ -35,6 +35,26 @@ public class AppSettingsTests : IDisposable
 
         Assert.True(File.Exists(_path));
         Assert.False(AppSettings.Load(_path).FlashOnReady);
+        Assert.True(AppSettings.Load(_path).NotifyOnReady);
+
+        settings.FlashOnReady = true;
+        settings.NotifyOnReady = false;
+        settings.Save();
+
+        Assert.True(AppSettings.Load(_path).FlashOnReady);
+        Assert.False(AppSettings.Load(_path).NotifyOnReady);
+    }
+
+    [Fact]
+    public void Load_file_from_before_notify_was_saved_leaves_it_on()
+    {
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(_path, """{"FlashOnReady":false}""");
+
+        var settings = AppSettings.Load(_path);
+
+        Assert.False(settings.FlashOnReady);
+        Assert.True(settings.NotifyOnReady);
     }
 
     [Fact]

@@ -17,6 +17,9 @@ internal sealed class AppSettings
     /// <summary>Flash a green circle on the active monitor when a session becomes ready.</summary>
     public bool FlashOnReady { get; set; } = true;
 
+    /// <summary>Show a notification when a session becomes ready.</summary>
+    public bool NotifyOnReady { get; set; } = true;
+
     /// <summary>Where this instance loads from and saves to. Not itself persisted.</summary>
     [JsonIgnore]
     public string FilePath { get; set; } = DefaultPath;

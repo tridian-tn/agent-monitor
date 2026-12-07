@@ -24,7 +24,8 @@ the runtime is missing, `AgentMonitor.exe` prompts you with a download link.
 3. Run `AgentMonitor.exe`. The icon appears in the system tray. If you can't see it,
    click the **^** arrow next to the clock.
 
-The app has no main window. Right-click the icon to open the menu.
+The app has no main window. Right-click the icon to open the menu. Only one copy runs
+at a time, so starting it again does nothing.
 
 ## Usage
 
@@ -65,8 +66,8 @@ shows as working.
 
 | Option | Default | What it does |
 |---|---|---|
-| **Notify when ready** | On | Shows a notification when a session starts waiting for you. This resets to on each time the app starts. |
-| **Flash green circle when ready** | On | Shows a large green circle in the top-right corner of the active monitor for about five seconds when the icon turns green. |
+| **Notify when ready** | On | Shows a notification when a session starts waiting for you. |
+| **Flash green circle when ready** | On | Shows a large green circle in the top-right corner of the active monitor for about five seconds when a session starts waiting for you. |
 | **Start with Windows** | Off | Starts the app when you sign in. |
 
 ### Moving the app
