@@ -15,14 +15,14 @@ internal static class SessionWindow
     /// desktop app switch to that session.
     /// </summary>
     /// <param name="session">The session to show</param>
-    /// <returns>True if a window was found or the link was opened</returns>
+    /// <returns>True if the window came to the front or the link was opened</returns>
     public static bool Open(AgentSession session)
     {
         var window = session.ProcessId is int pid ? Find(pid) : IntPtr.Zero;
-        if (window != IntPtr.Zero) Show(window);
+        bool shown = window != IntPtr.Zero && Show(window);
 
         bool launched = session.OpenUri is string uri && Launch(uri);
-        return launched || window != IntPtr.Zero;
+        return launched || shown;
     }
 
     /// <summary>
@@ -85,10 +85,10 @@ internal static class SessionWindow
         return IntPtr.Zero;
     }
 
-    private static void Show(IntPtr window)
+    private static bool Show(IntPtr window)
     {
         if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
-        SetForegroundWindow(window);
+        return SetForegroundWindow(window); // Windows can refuse this
     }
 
     private static bool Launch(string uri)

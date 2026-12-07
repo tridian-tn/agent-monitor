@@ -93,10 +93,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void OpenSession(AgentSession session)
     {
-        // A notification can be clicked after its session has exited, when another
-        // process might have its ID.
-        bool listed = _lastStatus?.Sessions.Any(s => SessionKey(s) == SessionKey(session)) ?? false;
-        if (!listed) session = session with { ProcessId = null };
+        // The session might have finished again since the menu or notification appeared,
+        // so use the latest. If it's gone, another process might have its ID.
+        session = _lastStatus?.Sessions.FirstOrDefault(s => SessionKey(s) == SessionKey(session))
+            ?? session with { ProcessId = null };
 
         if (SessionWindow.Open(session))
         {
@@ -106,7 +106,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _lastNotified = null;
-        _notifyIcon.ShowBalloonTip(3000, session.Title, "Couldn't find this session's window.", ToolTipIcon.Warning);
+        _notifyIcon.ShowBalloonTip(3000, session.Title, "Couldn't bring this session's window to the front.", ToolTipIcon.Warning);
     }
 
     private static string SessionKey(AgentSession s) => $"{s.ProviderId}/{s.SessionId}";
