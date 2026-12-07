@@ -75,7 +75,7 @@ internal sealed class HookStatusStore
         try
         {
             using var stream = new FileStream(
-                file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return JsonSerializer.Deserialize<HookStatusRecord>(stream);
         }
         catch (Exception ex)

@@ -84,7 +84,8 @@ internal sealed class RolloutStatusReader
     {
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var fs = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             long length = fs.Length;
 
             for (long window = TailBytes; ; window *= 4)

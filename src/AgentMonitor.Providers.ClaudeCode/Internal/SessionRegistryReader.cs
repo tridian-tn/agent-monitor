@@ -34,8 +34,9 @@ internal sealed class SessionRegistryReader
         {
             files = Directory.GetFiles(_paths.SessionsDir, "*.json");
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("claude/registry-list", $"Couldn't list {_paths.SessionsDir}", ex, mayBeTemporary: true);
             return result;
         }
 
@@ -44,8 +45,9 @@ internal sealed class SessionRegistryReader
         {
             try
             {
+                // Claude Code has to be able to replace or delete the file while we read it.
                 using var stream = new FileStream(
-                    file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var record = JsonSerializer.Deserialize<SessionRecord>(stream);
                 if (record is { Pid: > 0, SessionId.Length: > 0 })
                 {

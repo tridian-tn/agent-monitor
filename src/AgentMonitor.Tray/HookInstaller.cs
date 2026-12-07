@@ -71,10 +71,11 @@ internal sealed class HookInstaller
     /// <summary>
     /// Adds our hook to each event, replacing any left by a copy of the app in another folder.
     /// </summary>
+    /// <returns>True if the previous settings were backed up</returns>
     /// <exception cref="InvalidOperationException">
     /// The sink is missing, or the settings file isn't in a form we can safely change.
     /// </exception>
-    public void Install()
+    public bool Install()
     {
         if (Command is null) throw new InvalidOperationException("Hook sink executable not found.");
 
@@ -94,15 +95,16 @@ internal sealed class HookInstaller
             });
         }
 
-        WriteSettings(root);
+        return WriteSettings(root);
     }
 
     /// <summary>Removes our hooks, whichever folder they point at, and nothing else.</summary>
+    /// <returns>True if the previous settings were backed up, which they aren't if nothing changed</returns>
     /// <exception cref="InvalidOperationException">The settings file can't be read as JSON.</exception>
-    public void Uninstall()
+    public bool Uninstall()
     {
         var root = ReadSettings();
-        if (root["hooks"] is not JsonObject hooks) return;
+        if (root["hooks"] is not JsonObject hooks) return false;
 
         bool changed = false;
         foreach (var evt in Events)
@@ -113,10 +115,10 @@ internal sealed class HookInstaller
             if (groups.Count == 0) hooks.Remove(evt);
         }
 
-        if (!changed) return;
+        if (!changed) return false;
 
         if (hooks.Count == 0) root.Remove("hooks");
-        WriteSettings(root);
+        return WriteSettings(root);
     }
 
     /// <summary>
@@ -146,14 +148,15 @@ internal sealed class HookInstaller
                 $"{SettingsPath} isn't a JSON object, so it hasn't been changed.");
     }
 
-    private void WriteSettings(JsonObject root)
+    private bool WriteSettings(JsonObject root)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        if (File.Exists(SettingsPath))
-            File.Copy(SettingsPath, SettingsPath + ".bak", overwrite: true);
+        bool exists = File.Exists(SettingsPath);
+        if (exists) File.Copy(SettingsPath, SettingsPath + ".bak", overwrite: true);
 
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(SettingsPath, json);
+        return exists;
     }
 
     private T GetOrAdd<T>(JsonObject parent, string name, T empty) where T : JsonNode

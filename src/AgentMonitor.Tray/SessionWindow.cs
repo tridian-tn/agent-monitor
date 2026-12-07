@@ -89,8 +89,13 @@ internal static class SessionWindow
     private static bool Show(IntPtr window)
     {
         if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
-        return SetForegroundWindow(window); // Windows can refuse this
+        return Focus(window);
     }
+
+    /// <summary>Gives a window the focus, which Windows can refuse.</summary>
+    /// <param name="window">The window's handle</param>
+    /// <returns>True if it worked</returns>
+    internal static bool Focus(IntPtr window) => SetForegroundWindow(window);
 
     private static bool Launch(string uri)
     {
