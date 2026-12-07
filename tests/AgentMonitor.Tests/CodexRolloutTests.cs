@@ -1,4 +1,5 @@
 using AgentMonitor.Core.Sessions;
+using AgentMonitor.Providers.Codex;
 using AgentMonitor.Providers.Codex.Internal;
 using Xunit;
 
@@ -140,6 +141,14 @@ public class CodexScannerTests : IDisposable
         File.SetLastWriteTimeUtc(path, mtimeUtc);
         return path;
     }
+
+    [Theory]
+    [InlineData(Sid, "vscode", "codex://threads/" + Sid)]
+    [InlineData(Sid, "cli", null)]
+    [InlineData(Sid, null, null)]
+    [InlineData("new?prompt=x", "vscode", null)]
+    public void Only_desktop_threads_with_a_valid_id_get_a_link(string id, string? source, string? expected)
+        => Assert.Equal(expected, CodexProvider.OpenUriFor(new RolloutMeta("x", id, null, source)));
 
     [Fact]
     public void Only_rollouts_within_the_recency_window_are_returned()

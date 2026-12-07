@@ -80,6 +80,10 @@ internal sealed class AttentionTracker
         return (color, needsYou);
     }
 
+    /// <summary>Marks a waiting session as seen, until it next finishes or needs you.</summary>
+    public void Acknowledge(AgentSession session)
+        => _seen[Key(session)] = session.LastActivity ?? DateTimeOffset.MaxValue;
+
     private bool IsFreshAndUnseen(AgentSession session, DateTimeOffset now)
     {
         var since = session.LastActivity ?? now;
