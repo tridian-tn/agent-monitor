@@ -70,6 +70,28 @@ public class ProblemLogTests : IDisposable
     }
 
     [Fact]
+    public void Several_temporary_failures_in_one_poll_count_once()
+    {
+        var log = Sut();
+        void Poll()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                log.Report("locked", $"Locked {i}", mayBeTemporary: true);
+            }
+
+            _now = _now.AddSeconds(1);
+        }
+
+        Poll();
+        Poll();
+        Assert.Empty(Lines());
+
+        Poll();
+        Assert.Single(Lines());
+    }
+
+    [Fact]
     public void Entry_is_one_line_and_capped()
     {
         Sut().Report("a", "one\r\ntwo\n" + new string('x', 5000));
@@ -152,6 +174,7 @@ public class ProblemLogTests : IDisposable
         for (int i = 0; i < 3; i++)
         {
             Assert.Null(scanner.TryRecentSessions(TimeSpan.FromMinutes(15), _now));
+            _now = _now.AddSeconds(1);
         }
 
         Assert.Contains("state_5.sqlite", Assert.Single(Lines()));

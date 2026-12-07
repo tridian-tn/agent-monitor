@@ -15,6 +15,9 @@ public sealed class ProblemLog
     // Longer than the gap between polls, so consecutive failures count as one run of them.
     private static readonly TimeSpan RepeatGap = TimeSpan.FromSeconds(5);
 
+    // Shorter than the gap between polls, so several failures in one poll count once.
+    private static readonly TimeSpan SamePoll = TimeSpan.FromMilliseconds(500);
+
     private readonly string _version;
     private readonly long _maxBytes;
     private readonly Func<DateTimeOffset> _now;
@@ -64,9 +67,10 @@ public sealed class ProblemLog
 
     private bool IsPersistent(string key, DateTimeOffset now)
     {
-        int count = _repeats.TryGetValue(key, out var previous) && now - previous.Last <= RepeatGap
-            ? previous.Count + 1
-            : 1;
+        bool seen = _repeats.TryGetValue(key, out var previous);
+        if (seen && now - previous.Last < SamePoll) return false;
+
+        int count = seen && now - previous.Last <= RepeatGap ? previous.Count + 1 : 1;
         _repeats[key] = (count, now);
         return count >= RepeatsBeforeLogging;
     }
