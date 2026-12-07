@@ -60,12 +60,23 @@ public sealed class CodexProvider : ISessionProvider
                 Detail = detail,
                 LastActivity = lastActivity,
                 ProcessId = null, // no rollout-to-PID mapping exists
+                OpenUri = OpenUriFor(meta),
                 Origin = meta.Originator,
             });
         }
 
         return sessions;
     }
+
+    /// <summary>
+    /// Builds a desktop app link to the thread. The app's own threads have the source
+    /// "vscode". CLI sessions don't get a link, because it would open a second copy in
+    /// the app instead of the terminal.
+    /// </summary>
+    internal static string? OpenUriFor(RolloutMeta meta)
+        => meta.Originator == "vscode" && Guid.TryParseExact(meta.SessionId, "D", out _)
+            ? $"codex://threads/{meta.SessionId}"
+            : null;
 
     private const int MaxTitle = 48;
 

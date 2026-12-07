@@ -22,6 +22,9 @@ internal sealed class SessionRecord
     /// <summary>Label only: "cli" by default, "claude-desktop" from the desktop app.</summary>
     [JsonPropertyName("entrypoint")] public string? Entrypoint { get; set; }
 
+    /// <summary>The desktop app's own ID for the session, e.g. "local_1234". Missing for the CLI.</summary>
+    [JsonPropertyName("hostSessionId")] public string? HostSessionId { get; set; }
+
     /// <summary>The session's display name, if it has one.</summary>
     [JsonPropertyName("name")] public string? Name { get; set; }
 

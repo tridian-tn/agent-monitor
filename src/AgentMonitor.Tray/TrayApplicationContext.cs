@@ -26,6 +26,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private AggregateStatus? _lastStatus;
     private TrayColor _lastColor = TrayColor.Grey;
     private HashSet<string> _lastNeedsYou = new();
+    private AgentSession? _lastNotified;
 
     public TrayApplicationContext()
     {
@@ -44,6 +45,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ContextMenuStrip = new ContextMenuStrip(),
         };
         _notifyIcon.ContextMenuStrip!.Opening += (_, _) => RebuildMenu();
+        _notifyIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (_lastNotified is not null) OpenSession(_lastNotified);
+        };
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += (_, _) => Refresh();
@@ -81,8 +86,27 @@ internal sealed class TrayApplicationContext : ApplicationContext
         foreach (var session in newlyReady)
         {
             var detail = string.IsNullOrEmpty(session.Detail) ? "is ready for you" : session.Detail;
+            _lastNotified = session; // Windows doesn't say which notification was clicked
             _notifyIcon.ShowBalloonTip(3000, $"{session.Title} — ready for you", detail, ToolTipIcon.Info);
         }
+    }
+
+    private void OpenSession(AgentSession session)
+    {
+        // The session might have finished again since the menu or notification appeared,
+        // so use the latest. If it's gone, another process might have its ID.
+        session = _lastStatus?.Sessions.FirstOrDefault(s => SessionKey(s) == SessionKey(session))
+            ?? session with { ProcessId = null };
+
+        if (SessionWindow.Open(session))
+        {
+            _tracker.Acknowledge(session);
+            Refresh();
+            return;
+        }
+
+        _lastNotified = null;
+        _notifyIcon.ShowBalloonTip(3000, session.Title, "Couldn't bring this session's window to the front.", ToolTipIcon.Warning);
     }
 
     private static string SessionKey(AgentSession s) => $"{s.ProviderId}/{s.SessionId}";
@@ -104,7 +128,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else
         {
             foreach (var session in status.Sessions.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase))
-                menu.Items.Add(new ToolStripMenuItem(DescribeSession(session)) { Enabled = false });
+            {
+                // A single & in a menu item underlines the next letter instead of showing.
+                var item = new ToolStripMenuItem(DescribeSession(session).Replace("&", "&&"))
+                {
+                    Enabled = SessionWindow.CanOpen(session),
+                };
+                item.Click += (_, _) => OpenSession(session);
+                menu.Items.Add(item);
+            }
         }
 
         menu.Items.Add(new ToolStripSeparator());

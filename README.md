@@ -32,9 +32,15 @@ at a time, so starting it again does nothing.
 The menu lists recently active sessions and marks the ones waiting for you with a ★.
 Sessions that aren't working and haven't updated in 30 minutes are left off the list.
 
+Click a session in the menu, or its notification, to bring its window to the front. For
+the Claude and Codex desktop apps, this also switches to the session. In a terminal with
+several tabs, you'll need to pick the tab yourself. Codex CLI sessions can't be opened,
+because there's no way to tell which window they're in.
+
 A session stops counting as waiting for you, and stops turning the icon green, when
 one of these happens:
 
+- You open it from the menu or its notification.
 - You focus the session's window. This only works if the window has a single session,
   because Windows can't tell which tab you're looking at. A terminal or Claude desktop
   window with several sessions stays green, and so do Codex sessions.

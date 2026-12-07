@@ -19,8 +19,9 @@ internal sealed class AttentionTracker
 {
     private readonly TimeSpan _freshWindow;
 
-    // sessionKey -> the AwaitingSince timestamp we've already acknowledged.
-    private readonly Dictionary<string, DateTimeOffset> _seen = new();
+    // sessionKey -> the LastActivity we've already acknowledged, which is null for a
+    // session that doesn't report one.
+    private readonly Dictionary<string, DateTimeOffset?> _seen = new();
 
     public AttentionTracker(TimeSpan? freshWindow = null)
     {
@@ -57,14 +58,11 @@ internal sealed class AttentionTracker
         var needsYou = new List<AgentSession>();
         foreach (var session in awaiting)
         {
-            var key = Key(session);
-            var since = session.LastActivity ?? now;
-
             if (focusIsPrecise && fg is int focusPid && session.ProcessId is int sessionPid
                 && parents is not null
                 && ForegroundWindow.ShareLineage(sessionPid, focusPid, parents))
             {
-                _seen[key] = since; // you're looking at this specific session
+                Acknowledge(session); // you're looking at this specific session
             }
 
             if (IsFreshAndUnseen(session, now))
@@ -80,11 +78,16 @@ internal sealed class AttentionTracker
         return (color, needsYou);
     }
 
+    /// <summary>Marks a waiting session as seen, until it next finishes or needs you.</summary>
+    public void Acknowledge(AgentSession session)
+        => _seen[Key(session)] = session.LastActivity;
+
     private bool IsFreshAndUnseen(AgentSession session, DateTimeOffset now)
     {
         var since = session.LastActivity ?? now;
         bool fresh = now - since < _freshWindow;
-        bool seen = _seen.TryGetValue(Key(session), out var acked) && acked >= since;
+        bool seen = _seen.TryGetValue(Key(session), out var acked)
+            && (session.LastActivity is null ? acked is null : acked >= session.LastActivity);
         return fresh && !seen;
     }
 

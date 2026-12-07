@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AgentMonitor.Core.Sessions;
 using AgentMonitor.Providers.ClaudeCode.Internal;
 
@@ -60,6 +61,7 @@ public sealed class ClaudeCodeProvider : ISessionProvider
                 Detail = detail,
                 LastActivity = lastActivity,
                 ProcessId = record.Pid,
+                OpenUri = OpenUriFor(record),
                 Origin = record.Entrypoint,
             });
         }
@@ -69,6 +71,17 @@ public sealed class ClaudeCodeProvider : ISessionProvider
 
     private static bool IsInteractive(SessionRecord record)
         => string.IsNullOrEmpty(record.Kind) || record.Kind == "interactive";
+
+    /// <summary>
+    /// Builds the link the desktop app's own taskbar menu uses to show a session. It only
+    /// accepts IDs in this form.
+    /// </summary>
+    internal static string? OpenUriFor(SessionRecord record)
+        => record.Entrypoint == "claude-desktop"
+            && record.HostSessionId is string id
+            && Regex.IsMatch(id, @"^local_[A-Za-z0-9-]{1,64}\z")
+                ? $"claude://code/continue?session={id}"
+                : null;
 
     private const int MaxTitle = 48;
 

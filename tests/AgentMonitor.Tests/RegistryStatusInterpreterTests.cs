@@ -99,6 +99,14 @@ public class RegistryStatusInterpreterTests : IDisposable
             Interpret("\"status\":\"busy\",\"tempo\":\"blocked\"").Status);
 
     [Theory]
+    [InlineData("\"entrypoint\":\"claude-desktop\",\"hostSessionId\":\"local_3dff-01\"", "claude://code/continue?session=local_3dff-01")]
+    [InlineData("\"entrypoint\":\"claude-desktop\",\"hostSessionId\":\"local_1&source=x\"", null)]
+    [InlineData("\"entrypoint\":\"claude-desktop\"", null)]
+    [InlineData("\"entrypoint\":\"cli\",\"hostSessionId\":\"local_3dff-01\"", null)]
+    public void Only_desktop_sessions_with_a_valid_id_get_a_link(string extra, string? expected)
+        => Assert.Equal(expected, ClaudeCodeProvider.OpenUriFor(Record(extra)));
+
+    [Theory]
     [InlineData("\"name\":\"Fix the build\",\"nameSource\":\"user\"", "Fix the build")]
     [InlineData("\"name\":\"demo-3f\",\"nameSource\":\"derived\"", "Demo")]
     [InlineData("\"name\":\" \"", "Demo")]

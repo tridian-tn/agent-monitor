@@ -27,6 +27,9 @@ public sealed record AgentSession
     /// <summary>OS process id backing the session, if applicable.</summary>
     public int? ProcessId { get; init; }
 
+    /// <summary>Link that opens this session in its desktop app, if it has one.</summary>
+    public string? OpenUri { get; init; }
+
     /// <summary>Provider-specific origin label, e.g. "cli" vs "claude-desktop".</summary>
     public string? Origin { get; init; }
 }

@@ -61,6 +61,38 @@ public class AttentionTrackerTests
     }
 
     [Fact]
+    public void Acknowledged_session_is_grey_until_it_finishes_again()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var first = Awaiting(Now.AddSeconds(-30));
+        var other = Awaiting(Now.AddSeconds(-30), id: "s2");
+        tracker.Evaluate(new[] { first, other }, Now, NoFocus, NoMap);
+
+        tracker.Acknowledge(first);
+
+        Assert.Equal(new[] { other }, tracker.Evaluate(new[] { first, other }, Now, NoFocus, NoMap).NeedsYou);
+        Assert.Equal(TrayColor.Grey, tracker.Evaluate(new[] { first }, Now, NoFocus, NoMap).Color);
+
+        var again = Awaiting(Now.AddSeconds(10));
+        Assert.Equal(TrayColor.Green, tracker.Evaluate(new[] { again }, Now.AddSeconds(11), NoFocus, NoMap).Color);
+    }
+
+    [Fact]
+    public void Acknowledged_session_without_a_time_stays_seen_until_a_dated_finish()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var session = Awaiting(Now) with { LastActivity = null };
+
+        tracker.Acknowledge(session);
+
+        Assert.Equal(TrayColor.Grey, tracker.Evaluate(new[] { session }, Now.AddSeconds(5), NoFocus, NoMap).Color);
+
+        // It worked and finished between polls, so it was never seen as working.
+        var again = Awaiting(Now.AddSeconds(8));
+        Assert.Equal(TrayColor.Green, tracker.Evaluate(new[] { again }, Now.AddSeconds(9), NoFocus, NoMap).Color);
+    }
+
+    [Fact]
     public void Working_only_is_amber()
     {
         var tracker = new AttentionTracker(Fresh);
