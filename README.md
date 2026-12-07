@@ -253,8 +253,12 @@ Sessions are found in one of two ways:
   recently modified logs and names each session after its working directory.
 
 Both look back a day, so that a long turn isn't missed, and then the log shows how recent
-each session really is. Its first record names the program that started the session, and
-only the desktop app's own sessions get a link.
+each session really is. They only run every five seconds, because they're slow, but the
+logs of the sessions they found are checked every second. Only what's been added to a log
+is read.
+
+A log's first record names the program that started the session, and only the desktop app's
+own sessions get a link.
 
 Threads that have no local rollout file, such as cloud threads, aren't monitored. Neither
 are old ones that Codex has compressed to `.jsonl.zst`.
@@ -283,8 +287,8 @@ app happened to be in front. See `ForegroundWindow`.
 
 ## Adding a provider
 
-1. Implement `ISessionProvider`. `GetSessions()` runs every second, so it must be cheap
-   and shouldn't throw. Map the tool's states onto `SessionStatus`, and set `LastActivity`
+1. Implement `ISessionProvider`. `GetSessions()` runs every second on a background thread,
+   never twice at once, so it should be cheap and shouldn't throw. Map the tool's states onto `SessionStatus`, and set `LastActivity`
    to the time the session entered its current state.
 2. Add the provider to the list in the `TrayApplicationContext` constructor.
 

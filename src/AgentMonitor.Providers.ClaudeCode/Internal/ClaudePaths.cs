@@ -6,6 +6,9 @@ namespace AgentMonitor.Providers.ClaudeCode.Internal;
 /// </summary>
 internal sealed class ClaudePaths
 {
+    // Transcripts that took a search to find, by session.
+    private readonly Dictionary<string, string> _searched = new();
+
     public string Root { get; }
     public string SessionsDir => Path.Combine(Root, "sessions");
     public string ProjectsDir => Path.Combine(Root, "projects");
@@ -36,6 +39,8 @@ internal sealed class ClaudePaths
                 return candidate;
         }
 
+        if (_searched.TryGetValue(sessionId, out var known) && File.Exists(known)) return known;
+
         // Fall back to a search across all project folders (sessionId is unique).
         if (!Directory.Exists(ProjectsDir))
             return null;
@@ -46,7 +51,10 @@ internal sealed class ClaudePaths
             {
                 var candidate = Path.Combine(dir, sessionId + ".jsonl");
                 if (File.Exists(candidate))
+                {
+                    _searched[sessionId] = candidate;
                     return candidate;
+                }
             }
         }
         catch
@@ -58,9 +66,9 @@ internal sealed class ClaudePaths
     }
 
     /// <summary>
-    /// Mirrors Claude Code's project-folder slug, where drive and separator
-    /// characters become '-'. e.g. "D:\TodoListMcp" => "D--TodoListMcp".
+    /// Mirrors Claude Code's project-folder slug, where everything but unaccented letters
+    /// and digits becomes '-'. e.g. "D:\my.app" => "D--my-app".
     /// </summary>
     public static string SlugForCwd(string cwd)
-        => cwd.Replace(':', '-').Replace('\\', '-').Replace('/', '-');
+        => string.Concat(cwd.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-'));
 }

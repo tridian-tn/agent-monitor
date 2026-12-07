@@ -106,7 +106,7 @@ public class CodexThreadDbTests : IDisposable
         AddLongTurn(lastEvent, Now.AddMinutes(-1));
 
         // The threads seeded without a log are left out.
-        var session = Assert.Single(new CodexProvider(_root).ReadSessions(Now));
+        var session = Assert.Single(new CodexProvider(_root).ReadSessions(Now, () => true));
 
         Assert.Equal(expected, session.Status);
         Assert.Equal(Now.AddMinutes(-1), session.LastActivity);
@@ -119,7 +119,7 @@ public class CodexThreadDbTests : IDisposable
     {
         AddLongTurn(lastEvent, Now.AddMinutes(-16));
 
-        Assert.Empty(new CodexProvider(_root).ReadSessions(Now));
+        Assert.Empty(new CodexProvider(_root).ReadSessions(Now, () => true));
     }
 
     [Theory]
@@ -129,10 +129,32 @@ public class CodexThreadDbTests : IDisposable
     {
         AddLongTurn("task_complete", Now.AddMinutes(-1), originator);
 
-        var session = Assert.Single(new CodexProvider(_root).ReadSessions(Now));
+        var session = Assert.Single(new CodexProvider(_root).ReadSessions(Now, () => true));
 
         Assert.Equal(expected, session.OpenUri);
         Assert.Equal(originator, session.Origin);
+    }
+
+    [Fact]
+    public void Sessions_are_looked_for_every_five_seconds_but_checked_every_time()
+    {
+        AddLongTurn("token_count", Now.AddMinutes(-1));
+        var sut = new CodexProvider(_root);
+        int finds = 0;
+        IReadOnlyList<AgentSession> Read(int seconds) => sut.ReadSessions(Now.AddSeconds(seconds), () => ++finds < 3);
+
+        Assert.Equal(SessionStatus.Working, Assert.Single(Read(0)).Status);
+
+        File.AppendAllText(
+            Path.Combine(_root, "rollout-long.jsonl"),
+            $$$"""{"timestamp":"{{{Now:o}}}","type":"event_msg","payload":{"type":"task_complete"}}""" + "\n");
+        Assert.Equal(SessionStatus.AwaitingInput, Assert.Single(Read(1)).Status);
+        Assert.Equal(1, finds);
+
+        Assert.Single(Read(5));
+        Assert.Equal(2, finds);
+
+        Assert.Empty(Read(10)); // Codex has been closed
     }
 
     [Fact]

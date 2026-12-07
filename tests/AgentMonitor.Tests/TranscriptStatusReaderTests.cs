@@ -29,6 +29,61 @@ public class TranscriptStatusReaderTests : IDisposable
         return path;
     }
 
+    private static string Assistant(DateTimeOffset time)
+        => $$"""{"type":"assistant","timestamp":"{{time:o}}"}""" + "\n";
+
+    [Fact]
+    public void New_record_is_noticed_and_a_locked_file_keeps_the_last_answer()
+    {
+        var first = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var path = Write(Assistant(first), first.UtcDateTime);
+        Assert.Equal(first, _reader.ReadLastAssistantTime(path));
+
+        File.AppendAllText(path, Assistant(first.AddMinutes(1)));
+        Assert.Equal(first.AddMinutes(1), _reader.ReadLastAssistantTime(path));
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal(first.AddMinutes(1), _reader.ReadLastAssistantTime(path));
+        }
+    }
+
+    [Fact]
+    public void Unchanged_file_is_not_read_again()
+    {
+        var time = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var path = Write(Assistant(time), time.UtcDateTime);
+        _reader.ReadLastAssistantTime(path);
+
+        // Different content, but the same length and write time.
+        Write(Assistant(time.AddMinutes(1)), time.UtcDateTime);
+
+        Assert.Equal(time, _reader.ReadLastAssistantTime(path));
+    }
+
+    [Theory]
+    [InlineData(@"D:\TodoListMcp", "D--TodoListMcp")]
+    [InlineData(@"C:\Users\a.b\my_app (2)", "C--Users-a-b-my-app--2-")]
+    public void Project_folder_replaces_everything_but_letters_and_digits(string cwd, string expected)
+        => Assert.Equal(expected, ClaudePaths.SlugForCwd(cwd));
+
+    [Fact]
+    public void Transcript_in_another_project_folder_is_found_even_if_it_moves()
+    {
+        var paths = new ClaudePaths(_dir);
+        var first = Path.Combine(_dir, "projects", "first", "s.jsonl");
+        var second = Path.Combine(_dir, "projects", "second", "s.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(first)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(second)!);
+        File.WriteAllText(first, "");
+
+        Assert.Equal(first, paths.FindTranscript("s", @"D:\elsewhere"));
+        Assert.Equal(first, paths.FindTranscript("s", @"D:\elsewhere"));
+
+        File.Move(first, second);
+        Assert.Equal(second, paths.FindTranscript("s", @"D:\elsewhere"));
+    }
+
     [Fact]
     public void EndTurn_with_trailing_attachment_reads_as_finished()
     {

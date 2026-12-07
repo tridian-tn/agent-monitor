@@ -163,6 +163,30 @@ public class AttentionTrackerTests
     }
 
     [Fact]
+    public void Process_map_is_only_made_again_when_the_window_or_sessions_change()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var a = Awaiting(Now, pid: 101, id: "a");
+        var b = Awaiting(Now, pid: 102, id: "b");
+        int maps = 0;
+        int MapsAfter(int focus, params AgentSession[] sessions)
+        {
+            tracker.Evaluate(sessions, Now, () => focus, () =>
+            {
+                maps++;
+                return new() { [101] = 200, [102] = 200 };
+            });
+            return maps;
+        }
+
+        Assert.Equal(1, MapsAfter(999, a));
+        Assert.Equal(1, MapsAfter(999, a));
+        Assert.Equal(2, MapsAfter(999, a, b));
+        Assert.Equal(2, MapsAfter(999, b, a));
+        Assert.Equal(3, MapsAfter(200, a, b));
+    }
+
+    [Fact]
     public void Working_only_is_amber()
     {
         var tracker = new AttentionTracker(Fresh);

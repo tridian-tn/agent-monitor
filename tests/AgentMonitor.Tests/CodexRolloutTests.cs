@@ -82,6 +82,69 @@ public class CodexRolloutTests : IDisposable
     }
 
     [Fact]
+    public void Growing_log_is_followed_through_half_written_lines()
+    {
+        var start = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var path = Write(At(start, Event("task_started")) + "\n", start.UtcDateTime);
+        Assert.Equal(start, _reader.Read(path, Window).LastActivity);
+
+        var message = At(start.AddMinutes(1), AssistantMsg) + "\n";
+        File.AppendAllText(path, message[..40]);
+        Assert.Equal(start, _reader.Read(path, Window).LastActivity);
+
+        // More than the tail, so the start of the turn has to be remembered.
+        File.AppendAllText(path, message[40..] + string.Concat(Enumerable.Repeat(message, 1000)));
+        var (status, _, lastActivity) = _reader.Read(path, Window);
+        Assert.Equal(SessionStatus.Working, status);
+        Assert.Equal(start.AddMinutes(1), lastActivity);
+
+        var end = At(start.AddMinutes(2), Event("task_complete"));
+        File.AppendAllText(path, end[..50]);
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+
+        File.AppendAllText(path, end[50..] + "\n");
+        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+        Assert.Equal(start.AddMinutes(2), _reader.Read(path, Window).LastActivity);
+    }
+
+    [Fact]
+    public void Only_what_was_added_is_read()
+    {
+        var path = Write(Event("task_started") + "\n", DateTime.UtcNow.AddMinutes(-2));
+        _reader.Read(path, Window);
+
+        // Blank out the start of the turn. A reader that goes back to it won't find it.
+        File.WriteAllText(path, new string(' ', Event("task_started").Length) + "\n" + AssistantMsg + "\n");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-2));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+        Assert.Equal(SessionStatus.Unknown, new RolloutStatusReader().Read(path, Window).Status);
+    }
+
+    [Fact]
+    public void Shorter_log_is_read_afresh()
+    {
+        var path = Write(Event("task_started") + "\n" + AssistantMsg + "\n", DateTime.UtcNow.AddMinutes(-2));
+        _reader.Read(path, Window);
+
+        Write(Event("task_complete") + "\n", DateTime.UtcNow.AddMinutes(-2));
+
+        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+    }
+
+    [Fact]
+    public void Locked_log_keeps_its_last_status()
+    {
+        var path = Write(Event("task_complete") + "\n", DateTime.UtcNow.AddMinutes(-2));
+        _reader.Read(path, Window);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+        }
+    }
+
+    [Fact]
     public void TaskStarted_without_completion_reads_as_working()
     {
         var path = Write(Event("task_started") + "\n" + AssistantMsg + "\n",

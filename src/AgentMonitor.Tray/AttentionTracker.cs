@@ -14,6 +14,9 @@ namespace AgentMonitor.Tray;
 /// A waiting session stops counting as "fresh" once you look at it (its window
 /// shares the foreground lineage and hosts no other session), when it resumes/dies,
 /// or after a timeout.
+///
+/// Sessions are evaluated in the background but acknowledged from the UI, so the two take
+/// turns.
 /// </summary>
 internal sealed class AttentionTracker
 {
@@ -21,9 +24,14 @@ internal sealed class AttentionTracker
     // two. Forgetting it straight away would ping you again when it came back.
     private static readonly TimeSpan ForgetAfter = TimeSpan.FromSeconds(5);
 
+    private readonly object _lock = new();
     private readonly TimeSpan _freshWindow;
     private readonly Dictionary<string, WaitingSession> _waiting = new();
     private DateTimeOffset _lastEvaluated;
+
+    // The last process map, and the foreground and session processes it was made for.
+    private Dictionary<int, int>? _parents;
+    private int[] _parentsFor = Array.Empty<int>();
 
     /// <summary>What we remember about a session that's waiting for you.</summary>
     private sealed class WaitingSession
@@ -60,6 +68,15 @@ internal sealed class AttentionTracker
         Func<int?> foregroundPid,
         Func<Dictionary<int, int>> parentMap)
     {
+        lock (_lock) return EvaluateLocked(sessions, now, foregroundPid, parentMap);
+    }
+
+    private (TrayColor Color, IReadOnlyList<AgentSession> NeedsYou) EvaluateLocked(
+        IReadOnlyList<AgentSession> sessions,
+        DateTimeOffset now,
+        Func<int?> foregroundPid,
+        Func<Dictionary<int, int>> parentMap)
+    {
         var awaiting = sessions.Where(s => s.Status == SessionStatus.AwaitingInput).ToList();
 
         foreach (var session in awaiting)
@@ -86,7 +103,7 @@ internal sealed class AttentionTracker
         // Only inspect the foreground when there's something a glance could clear.
         bool anyCandidate = awaiting.Any(s => IsFreshAndUnseen(s, now));
         int? fg = anyCandidate ? foregroundPid() : null;
-        Dictionary<int, int>? parents = fg is not null ? parentMap() : null;
+        Dictionary<int, int>? parents = fg is int focused ? ParentsFor(focused, sessions, parentMap) : null;
 
         // Focus only counts as "I looked at this one" when the focused window
         // uniquely identifies a session. If it hosts several (Claude Desktop with
@@ -128,10 +145,30 @@ internal sealed class AttentionTracker
     /// <summary>Marks a waiting session as seen, until it next finishes or needs you.</summary>
     public void Acknowledge(AgentSession session)
     {
-        var waiting = Remember(session);
-        waiting.IsSeen = true;
-        waiting.SeenActivity = session.LastActivity;
-        waiting.IsAnnounced = false; // so the next finish pings
+        lock (_lock)
+        {
+            var waiting = Remember(session);
+            waiting.IsSeen = true;
+            waiting.SeenActivity = session.LastActivity;
+            waiting.IsAnnounced = false; // so the next finish pings
+        }
+    }
+
+    /// <summary>
+    /// Gets the process map, making a new one only if the processes we're asking about have
+    /// changed. A process keeps the same parent, and making the map means listing them all.
+    /// </summary>
+    private Dictionary<int, int> ParentsFor(
+        int foreground, IReadOnlyList<AgentSession> sessions, Func<Dictionary<int, int>> parentMap)
+    {
+        var pids = sessions.Select(s => s.ProcessId).OfType<int>().Order().Prepend(foreground).ToArray();
+        if (_parents is null || !pids.SequenceEqual(_parentsFor))
+        {
+            _parents = parentMap();
+            _parentsFor = pids;
+        }
+
+        return _parents;
     }
 
     private WaitingSession Remember(AgentSession session)

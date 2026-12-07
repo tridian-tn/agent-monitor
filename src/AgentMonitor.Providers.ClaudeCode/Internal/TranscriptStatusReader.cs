@@ -29,6 +29,11 @@ internal sealed class TranscriptStatusReader
     // The first prompt's attachments alone can be several hundred KB.
     private const int ExpectReplyBytes = 1024 * 1024;
 
+    // What was found in each transcript last time, for when it hasn't changed since.
+    private readonly Dictionary<string, LastRead> _lastReads = new();
+
+    private sealed record LastRead(long Length, DateTime WriteTime, string? StopReason, DateTimeOffset? Timestamp);
+
     public (SessionStatus Status, string? Detail, DateTimeOffset? LastActivity) Read(
         string path, TimeSpan workingWindow, TimeSpan idleThreshold)
     {
@@ -74,34 +79,50 @@ internal sealed class TranscriptStatusReader
     /// <summary>
     /// Finds the last assistant record, starting with the end of the file and reading
     /// further back if it isn't there, because a single record can be larger than the tail.
+    /// If the file hasn't changed, or can't be read, the last answer is used again.
     /// </summary>
-    private static (string? StopReason, DateTimeOffset? Timestamp) ReadLastAssistant(string path)
+    private (string? StopReason, DateTimeOffset? Timestamp) ReadLastAssistant(string path)
     {
+        var last = _lastReads.GetValueOrDefault(path);
         try
         {
             using var fs = new FileStream(
                 path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             long length = fs.Length;
+            var writeTime = File.GetLastWriteTimeUtc(fs.SafeFileHandle);
 
-            for (long window = TailBytes; ; window *= 4)
+            if (last is null || last.Length != length || last.WriteTime != writeTime)
             {
-                long start = Math.Max(0, length - window);
-                var (found, stopReason, timestamp) = ScanFrom(fs, start);
-                if (found) return (stopReason, timestamp);
-                if (start > 0) continue;
-
-                // Normal for a new session, but a long one should have had a reply by now.
-                if (length > ExpectReplyBytes)
-                {
-                    Problems.Report("claude/no-assistant", $"No assistant records found in {path}");
-                }
-
-                return (null, null);
+                var (stopReason, timestamp) = FindLastAssistant(fs, length, path);
+                last = new LastRead(length, writeTime, stopReason, timestamp);
+                _lastReads[path] = last;
             }
+
+            return (last.StopReason, last.Timestamp);
         }
         catch (Exception ex)
         {
             Problems.Report("claude/transcript-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
+            return (last?.StopReason, last?.Timestamp);
+        }
+    }
+
+    private static (string? StopReason, DateTimeOffset? Timestamp) FindLastAssistant(
+        FileStream fs, long length, string path)
+    {
+        for (long window = TailBytes; ; window *= 4)
+        {
+            long start = Math.Max(0, length - window);
+            var (found, stopReason, timestamp) = ScanFrom(fs, start);
+            if (found) return (stopReason, timestamp);
+            if (start > 0) continue;
+
+            // Normal for a new session, but a long one should have had a reply by now.
+            if (length > ExpectReplyBytes)
+            {
+                Problems.Report("claude/no-assistant", $"No assistant records found in {path}");
+            }
+
             return (null, null);
         }
     }
