@@ -32,9 +32,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     public TrayApplicationContext()
     {
+        var claude = new ClaudeCodeProvider();
+        claude.DeleteOldHookMarkers();
+
         var providers = new ISessionProvider[]
         {
-            new ClaudeCodeProvider(),
+            claude,
             new CodexProvider(),
         };
         _aggregator = new StatusAggregator(providers);

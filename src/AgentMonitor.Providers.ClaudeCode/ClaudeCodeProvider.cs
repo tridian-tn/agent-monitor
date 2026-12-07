@@ -69,6 +69,16 @@ public sealed class ClaudeCodeProvider : ISessionProvider
         return sessions;
     }
 
+    /// <summary>
+    /// Deletes week-old hook markers left by sessions that are no longer open. Does nothing
+    /// if the registry can't be read in full, as there's no telling which ones are open.
+    /// </summary>
+    public void DeleteOldHookMarkers()
+    {
+        var open = _registry.Read(out var complete);
+        if (complete) _hooks.DeleteOld(TimeSpan.FromDays(7), open.Select(r => r.SessionId).ToHashSet());
+    }
+
     private static bool IsInteractive(SessionRecord record)
         => string.IsNullOrEmpty(record.Kind) || record.Kind == "interactive";
 

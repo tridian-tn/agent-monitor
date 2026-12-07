@@ -10,8 +10,14 @@ internal sealed class SessionRegistryReader
 
     public SessionRegistryReader(ClaudePaths paths) => _paths = paths;
 
-    public IReadOnlyList<SessionRecord> Read()
+    public IReadOnlyList<SessionRecord> Read() => Read(out _);
+
+    /// <summary>Reads every session in the registry, skipping any that can't be read.</summary>
+    /// <param name="complete">False if anything was skipped, so an open session may be missing</param>
+    /// <returns>The sessions that could be read</returns>
+    public IReadOnlyList<SessionRecord> Read(out bool complete)
     {
+        complete = false;
         var result = new List<SessionRecord>();
         if (!Directory.Exists(_paths.SessionsDir))
         {
@@ -23,7 +29,18 @@ internal sealed class SessionRegistryReader
             return result;
         }
 
-        foreach (var file in SafeEnumerate(_paths.SessionsDir))
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(_paths.SessionsDir, "*.json");
+        }
+        catch
+        {
+            return result;
+        }
+
+        complete = true;
+        foreach (var file in files)
         {
             try
             {
@@ -36,28 +53,18 @@ internal sealed class SessionRegistryReader
                 }
                 else
                 {
+                    complete = false;
                     Problems.Report("claude/registry-ids", $"No process or session ID in {file}");
                 }
             }
             catch (Exception ex)
             {
                 // Skip files that are partially written or locked this tick.
+                complete = false;
                 Problems.Report("claude/registry-read", $"Couldn't read {file}", ex, mayBeTemporary: true);
             }
         }
 
         return result;
-    }
-
-    private static IEnumerable<string> SafeEnumerate(string dir)
-    {
-        try
-        {
-            return Directory.EnumerateFiles(dir, "*.json");
-        }
-        catch
-        {
-            return Array.Empty<string>();
-        }
     }
 }
