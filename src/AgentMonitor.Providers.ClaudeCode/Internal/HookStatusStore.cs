@@ -29,6 +29,43 @@ internal sealed class HookStatusStore
     /// <summary>True if the hook status directory exists (hooks have run at least once).</summary>
     public bool IsActive => Directory.Exists(_paths.HookStatusDir);
 
+    /// <summary>
+    /// Deletes markers that haven't been written for a while. They're normally removed
+    /// when a session ends, but that's missed if it's killed or the hook doesn't run.
+    /// </summary>
+    /// <param name="maxAge">How long ago a marker has to have been written</param>
+    /// <param name="openSessions">IDs of sessions whose markers should be kept whatever their age</param>
+    public void DeleteOld(TimeSpan maxAge, IReadOnlySet<string> openSessions)
+    {
+        if (!Directory.Exists(_paths.HookStatusDir)) return;
+
+        try
+        {
+            var cutoff = DateTime.UtcNow - maxAge;
+            foreach (var file in Directory.GetFiles(_paths.HookStatusDir, "*.json"))
+            {
+                if (openSessions.Contains(Path.GetFileNameWithoutExtension(file))) continue;
+                if (File.GetLastWriteTimeUtc(file) < cutoff) TryDelete(file);
+            }
+        }
+        catch (Exception ex)
+        {
+            Problems.Report("claude/hook-cleanup", $"Couldn't clean up {_paths.HookStatusDir}", ex);
+        }
+    }
+
+    private static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex)
+        {
+            Problems.Report("claude/hook-delete", $"Couldn't delete {file}", ex);
+        }
+    }
+
     public HookStatusRecord? TryRead(string sessionId)
     {
         var file = _paths.HookStatusFile(sessionId);

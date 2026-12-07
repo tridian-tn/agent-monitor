@@ -203,6 +203,9 @@ per session to `agent-monitor/status/` under the Claude config directory.
 
 There are no per-tool hooks, so the overhead stays low.
 
+`SessionEnd` doesn't always run, for example if a session is killed. When the app starts,
+it deletes status files that are over a week old, unless their session is still open.
+
 If the transcript has an assistant record from more than 2 seconds after a `Stop` or
 `Notification`, the session has resumed, for example because you approved a tool, and it's reported as
 working. Sessions with no status file use the transcript rules above.

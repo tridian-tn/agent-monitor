@@ -69,6 +69,10 @@ public sealed class ClaudeCodeProvider : ISessionProvider
         return sessions;
     }
 
+    /// <summary>Deletes week-old hook markers left by sessions that are no longer open.</summary>
+    public void DeleteOldHookMarkers()
+        => _hooks.DeleteOld(TimeSpan.FromDays(7), _registry.Read().Select(r => r.SessionId).ToHashSet());
+
     private static bool IsInteractive(SessionRecord record)
         => string.IsNullOrEmpty(record.Kind) || record.Kind == "interactive";
 
