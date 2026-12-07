@@ -34,8 +34,9 @@ Sessions that aren't working and haven't updated in 30 minutes are left off the 
 
 Click a session in the menu, or its notification, to bring its window to the front. For
 the Claude and Codex desktop apps, this also switches to the session. In a terminal with
-several tabs, you'll need to pick the tab yourself. Codex CLI sessions can't be opened,
-because there's no way to tell which window they're in.
+several tabs, you'll need to pick the tab yourself. Codex sessions from anywhere else, such
+as the CLI or an IDE plugin, can't be opened, because there's no way to tell which window
+they're in.
 
 A session stops counting as waiting for you, and stops turning the icon green, when
 one of these happens:
@@ -231,21 +232,29 @@ record turn events explicitly. Only the last turn-lifecycle event counts: `task_
 | The last turn-lifecycle event is `turn_aborted`, because it hit its budget limit | Awaiting you |
 | The last turn-lifecycle event is `turn_aborted`, for any other reason | Idle (interrupted) |
 | The last turn-lifecycle event is an approval request | Awaiting you (needs approval) |
-| The last turn-lifecycle event is `task_started`, or the file was written in the last 6 seconds | Working |
+| The last turn-lifecycle event is `task_started`, or there's a record from the last 6 seconds | Working |
 | Anything else | Unknown |
 
 Current versions of Codex leave approval requests out of the log, so that rule only
 applies if a version writes them.
 
+Times come from the log's own records, because the file's write time can be much earlier
+than the end of the turn.
+
 Sessions are found in one of two ways:
 
 - **Desktop app database (preferred).** If `state_5.sqlite` exists, its `threads` table
-  provides thread titles, an archived flag and a recency timestamp, and points to the
-  rollout files. The app is using this database, so we query a copy of it and its WAL.
+  provides thread titles, an archived flag and the time of the last turn's start, and
+  points to the rollout files. The app is using this database, so we query a copy of it and its WAL.
 - **File scan (fallback).** Otherwise, the provider looks through `sessions/` for
   recently modified logs and names each session after its working directory.
 
-Threads that have no local rollout file, such as cloud threads, aren't monitored.
+Both look back a day, so that a long turn isn't missed, and then the log shows how recent
+each session really is. Its first record names the program that started the session, and
+only the desktop app's own sessions get a link.
+
+Threads that have no local rollout file, such as cloud threads, aren't monitored. Neither
+are old ones that Codex has compressed to `.jsonl.zst`.
 
 Codex has no per-session process registry, which has two consequences:
 

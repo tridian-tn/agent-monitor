@@ -5,7 +5,8 @@ namespace AgentMonitor.Providers.Codex.Internal;
 
 /// <summary>Discovered session metadata. <see cref="Title"/> is populated by the
 /// desktop DB source; the filesystem source leaves it null (the provider then
-/// falls back to the cwd name).</summary>
+/// falls back to the cwd name). <see cref="Originator"/> is the program that started the
+/// session, which the DB source leaves null.</summary>
 internal sealed record RolloutMeta(
     string Path, string SessionId, string? Cwd, string? Originator, string? Title = null);
 
@@ -62,7 +63,10 @@ internal sealed class RolloutScanner
         }
     }
 
-    private static RolloutMeta? ReadMeta(string path)
+    /// <summary>Reads the session's details from the first record of its rollout.</summary>
+    /// <param name="path">The rollout to read</param>
+    /// <returns>The details, or null if they can't be read</returns>
+    internal static RolloutMeta? ReadMeta(string path)
     {
         try
         {

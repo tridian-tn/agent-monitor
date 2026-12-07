@@ -1,3 +1,5 @@
+using AgentMonitor.Core.Sessions;
+using AgentMonitor.Providers.Codex;
 using AgentMonitor.Providers.Codex.Internal;
 using Microsoft.Data.Sqlite;
 using Xunit;
@@ -66,6 +68,71 @@ public class CodexThreadDbTests : IDisposable
         Assert.Equal("keep", metas![0].SessionId);
         Assert.Equal(@"D:\proj", metas[0].Cwd);   // \\?\ prefix stripped
         Assert.Equal("My Title", metas[0].Title);
+    }
+
+    private const string ThreadId = "019f03c3-8d19-7f63-be89-1611e9639e78";
+
+    /// <summary>Adds a thread whose last turn started three hours ago, with a matching file time.</summary>
+    /// <param name="lastEvent">The last event in its log</param>
+    /// <param name="lastEventTime">When that event was written</param>
+    /// <param name="originator">The program that started it</param>
+    private void AddLongTurn(string lastEvent, DateTimeOffset lastEventTime, string originator = "Codex Desktop")
+    {
+        var started = Now.AddHours(-3);
+        var log = Path.Combine(_root, "rollout-long.jsonl");
+        File.WriteAllLines(log, new[]
+        {
+            $$$"""{"timestamp":"{{{started:o}}}","type":"session_meta","payload":{"id":"{{{ThreadId}}}","originator":"{{{originator}}}"}}""",
+            $$$"""{"timestamp":"{{{started:o}}}","type":"event_msg","payload":{"type":"task_started"}}""",
+            $$$"""{"timestamp":"{{{lastEventTime:o}}}","type":"event_msg","payload":{"type":"{{{lastEvent}}}"}}""",
+        });
+        File.SetLastWriteTimeUtc(log, started.UtcDateTime);
+
+        using var con = new SqliteConnection($"Data Source={Path.Combine(_root, "state_5.sqlite")}");
+        con.Open();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = "INSERT INTO threads VALUES ($id, $rp, 'D:\\proj', 'Long', 'vscode', 0, $rec)";
+        cmd.Parameters.AddWithValue("$id", ThreadId);
+        cmd.Parameters.AddWithValue("$rp", log);
+        cmd.Parameters.AddWithValue("$rec", started.ToUnixTimeMilliseconds());
+        cmd.ExecuteNonQuery();
+    }
+
+    [Theory]
+    [InlineData("token_count", SessionStatus.Working)]
+    [InlineData("task_complete", SessionStatus.AwaitingInput)]
+    public void Long_turn_is_listed_while_it_runs_and_when_it_finishes(string lastEvent, SessionStatus expected)
+    {
+        AddLongTurn(lastEvent, Now.AddMinutes(-1));
+
+        // The threads seeded without a log are left out.
+        var session = Assert.Single(new CodexProvider(_root).ReadSessions(Now));
+
+        Assert.Equal(expected, session.Status);
+        Assert.Equal(Now.AddMinutes(-1), session.LastActivity);
+    }
+
+    [Theory]
+    [InlineData("token_count")]
+    [InlineData("task_complete")]
+    public void Thread_with_nothing_logged_for_a_while_is_not_listed(string lastEvent)
+    {
+        AddLongTurn(lastEvent, Now.AddMinutes(-16));
+
+        Assert.Empty(new CodexProvider(_root).ReadSessions(Now));
+    }
+
+    [Theory]
+    [InlineData("Codex Desktop", "codex://threads/" + ThreadId)]
+    [InlineData("air-plugin:rider", null)]
+    public void Link_depends_on_the_program_named_in_the_log(string originator, string? expected)
+    {
+        AddLongTurn("task_complete", Now.AddMinutes(-1), originator);
+
+        var session = Assert.Single(new CodexProvider(_root).ReadSessions(Now));
+
+        Assert.Equal(expected, session.OpenUri);
+        Assert.Equal(originator, session.Origin);
     }
 
     [Fact]

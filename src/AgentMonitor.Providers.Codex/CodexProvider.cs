@@ -15,6 +15,10 @@ namespace AgentMonitor.Providers.Codex;
 /// </summary>
 public sealed class CodexProvider : ISessionProvider
 {
+    // Both ways of finding sessions can go by when a turn started, so look back far enough
+    // to include a long one. How recent it really is comes from its log.
+    private static readonly TimeSpan Lookback = TimeSpan.FromDays(1);
+
     private readonly CodexPaths _paths;
     private readonly ThreadDbScanner _dbScanner;
     private readonly RolloutScanner _fileScanner;
@@ -37,19 +41,31 @@ public sealed class CodexProvider : ISessionProvider
 
     public IReadOnlyList<AgentSession> GetSessions()
     {
-        if (!_paths.Exists || !CodexProcess.IsRunning())
-            return Array.Empty<AgentSession>();
+        return _paths.Exists && CodexProcess.IsRunning()
+            ? ReadSessions(DateTimeOffset.UtcNow)
+            : Array.Empty<AgentSession>();
+    }
 
-        var now = DateTimeOffset.UtcNow;
+    /// <summary>Reads the recent sessions, whether or not Codex is running.</summary>
+    internal IReadOnlyList<AgentSession> ReadSessions(DateTimeOffset now)
+    {
+        var lookback = _recencyWindow > Lookback ? _recencyWindow : Lookback;
+
         // Prefer the desktop app's thread registry (richer titles, archived filter);
         // fall back to scanning rollout files for a pure-CLI install.
-        var metas = _dbScanner.TryRecentSessions(_recencyWindow, now)
-            ?? _fileScanner.RecentSessions(_recencyWindow, now);
+        var metas = _dbScanner.TryRecentSessions(lookback, now)
+            ?? _fileScanner.RecentSessions(lookback, now);
 
         var sessions = new List<AgentSession>();
         foreach (var meta in metas)
         {
+            // Cloud threads have no local log, and Codex compresses the logs of old ones.
+            if (!File.Exists(meta.Path)) continue;
+
             var (status, detail, lastActivity) = _status.Read(meta.Path, _workingWindow);
+            if (lastActivity is null || now - lastActivity > _recencyWindow) continue;
+
+            var originator = meta.Originator ?? RolloutScanner.ReadMeta(meta.Path)?.Originator;
             sessions.Add(new AgentSession
             {
                 ProviderId = Id,
@@ -60,8 +76,8 @@ public sealed class CodexProvider : ISessionProvider
                 Detail = detail,
                 LastActivity = lastActivity,
                 ProcessId = null, // no rollout-to-PID mapping exists
-                OpenUri = OpenUriFor(meta),
-                Origin = meta.Originator,
+                OpenUri = OpenUriFor(meta.SessionId, originator),
+                Origin = originator,
             });
         }
 
@@ -69,13 +85,16 @@ public sealed class CodexProvider : ISessionProvider
     }
 
     /// <summary>
-    /// Builds a desktop app link to the thread. The app's own threads have the source
-    /// "vscode". CLI sessions don't get a link, because it would open a second copy in
-    /// the app instead of the terminal.
+    /// Builds a desktop app link to one of the app's own threads. Sessions from anything
+    /// else, such as the CLI or an IDE plugin, don't get a link, because it would open a
+    /// second copy in the desktop app.
     /// </summary>
-    internal static string? OpenUriFor(RolloutMeta meta)
-        => meta.Originator == "vscode" && Guid.TryParseExact(meta.SessionId, "D", out _)
-            ? $"codex://threads/{meta.SessionId}"
+    /// <param name="sessionId">The thread's ID</param>
+    /// <param name="originator">The program that started the session</param>
+    /// <returns>The link, or null if the session shouldn't have one</returns>
+    internal static string? OpenUriFor(string sessionId, string? originator)
+        => originator is "Codex Desktop" or "codex_work_desktop" && Guid.TryParseExact(sessionId, "D", out _)
+            ? $"codex://threads/{sessionId}"
             : null;
 
     private const int MaxTitle = 48;

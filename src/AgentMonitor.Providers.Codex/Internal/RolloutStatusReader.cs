@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using AgentMonitor.Core.Diagnostics;
@@ -22,6 +23,17 @@ internal sealed class RolloutStatusReader
 {
     private const int TailBytes = 64 * 1024;
 
+    private sealed record LifecycleEvent(string Type, string? AbortReason, DateTimeOffset? Time);
+
+    /// <summary>
+    /// Works out a session's status. Times come from the records themselves where possible,
+    /// because the file's write time can stay at the start of a turn until well after it ends.
+    /// </summary>
+    /// <param name="path">The rollout to read</param>
+    /// <param name="workingWindow">How recent the last write has to be to count as working</param>
+    /// <returns>
+    /// The status, with the time the turn ended or, if it hasn't, of the latest record
+    /// </returns>
     public (SessionStatus Status, string? Detail, DateTimeOffset? LastActivity) Read(
         string path, TimeSpan workingWindow)
     {
@@ -35,37 +47,40 @@ internal sealed class RolloutStatusReader
             return (SessionStatus.Unknown, null, null);
         }
 
-        bool recentlyActive = DateTimeOffset.UtcNow - lastWrite <= workingWindow;
-        var (lastEvent, abortReason) = ReadLastLifecycleEvent(path);
+        var (lastEvent, lastRecord) = ReadEnd(path);
+        var eventTime = lastEvent?.Time ?? lastWrite;
 
-        if (lastEvent == "task_complete")
-            return (SessionStatus.AwaitingInput, "finished", lastWrite);
+        if (lastEvent?.Type == "task_complete") return (SessionStatus.AwaitingInput, "finished", eventTime);
 
         // Checked before recency, because the abort itself is a recent write.
-        if (lastEvent == "turn_aborted")
+        if (lastEvent?.Type == "turn_aborted")
         {
-            return abortReason == "budget_limited"
-                ? (SessionStatus.AwaitingInput, "stopped at its budget limit", lastWrite)
-                : (SessionStatus.Idle, "interrupted", lastWrite);
+            return lastEvent.AbortReason == "budget_limited"
+                ? (SessionStatus.AwaitingInput, "stopped at its budget limit", eventTime)
+                : (SessionStatus.Idle, "interrupted", eventTime);
         }
 
-        if (lastEvent is not null && lastEvent.Contains("approval", StringComparison.OrdinalIgnoreCase))
-            return (SessionStatus.AwaitingInput, "needs approval", lastWrite);
+        if (lastEvent is not null && lastEvent.Type.Contains("approval", StringComparison.OrdinalIgnoreCase))
+        {
+            return (SessionStatus.AwaitingInput, "needs approval", eventTime);
+        }
 
-        if (recentlyActive || lastEvent == "task_started")
-            return (SessionStatus.Working, null, lastWrite);
-
-        return (SessionStatus.Unknown, null, lastWrite);
+        var lastActivity = lastRecord ?? lastWrite;
+        bool recentlyActive = DateTimeOffset.UtcNow - lastActivity <= workingWindow;
+        return recentlyActive || lastEvent?.Type == "task_started"
+            ? (SessionStatus.Working, null, lastActivity)
+            : (SessionStatus.Unknown, null, lastActivity);
     }
 
     /// <summary>
-    /// Finds the last turn-lifecycle <c>event_msg</c>, starting with the end of the file
-    /// and reading further back if it isn't there. A turn only logs its start and end, so
-    /// a long one can push its <c>task_started</c> well outside the tail.
+    /// Finds the last turn-lifecycle <c>event_msg</c> and the time of the last record. It
+    /// starts with the end of the file and reads further back if there's no event there. A
+    /// turn only logs its start and end, so a long one can push its <c>task_started</c> well
+    /// outside the tail.
     /// </summary>
     /// <param name="path">The rollout to read</param>
-    /// <returns>The event's payload type and abort reason, or nulls if there isn't one</returns>
-    private static (string? Type, string? AbortReason) ReadLastLifecycleEvent(string path)
+    /// <returns>The event and the time of the last record, each null if not found</returns>
+    private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) ReadEnd(string path)
     {
         try
         {
@@ -76,7 +91,7 @@ internal sealed class RolloutStatusReader
             {
                 long start = Math.Max(0, length - window);
                 var last = ScanFrom(fs, start);
-                if (last.Type is not null) return last;
+                if (last.Event is not null) return last;
                 if (start > 0) continue;
 
                 // Normal for a new session, but a long one should have started a turn by now.
@@ -95,46 +110,72 @@ internal sealed class RolloutStatusReader
         }
     }
 
-    private static (string? Type, string? AbortReason) ScanFrom(FileStream fs, long start)
+    private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) ScanFrom(FileStream fs, long start)
     {
         fs.Seek(start, SeekOrigin.Begin);
         using var reader = new StreamReader(fs, Encoding.UTF8, leaveOpen: true);
 
-        (string? Type, string? AbortReason) last = (null, null);
-        string? line;
+        LifecycleEvent? lastEvent = null;
+        string? line, lastLine = null, previousLine = null;
         while ((line = reader.ReadLine()) is not null)
         {
-            var parsed = ParseLifecycle(line);
-            if (parsed.Type is not null) last = parsed;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            lastEvent = ParseLifecycle(line) ?? lastEvent;
+            (previousLine, lastLine) = (lastLine, line);
         }
 
-        return last;
+        // The last line might only be half written.
+        return (lastEvent, ParseTime(lastLine) ?? ParseTime(previousLine));
     }
 
-    private static (string? Type, string? AbortReason) ParseLifecycle(string line)
+    private static DateTimeOffset? ParseTime(string? line)
+    {
+        if (line is null) return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            return GetTime(doc.RootElement);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static LifecycleEvent? ParseLifecycle(string line)
     {
         // Most of a long turn is messages and tool output, which aren't worth parsing.
-        if (!line.Contains("\"event_msg\"", StringComparison.Ordinal)) return (null, null);
+        if (!line.Contains("\"event_msg\"", StringComparison.Ordinal)) return null;
 
         try
         {
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
-            if (GetString(root, "type") != "event_msg") return (null, null);
-            if (!root.TryGetProperty("payload", out var payload)) return (null, null);
+            if (GetString(root, "type") != "event_msg") return null;
+            if (!root.TryGetProperty("payload", out var payload)) return null;
 
             var type = GetString(payload, "type");
-            bool isLifecycle = type is "task_started" or "task_complete" or "turn_aborted"
-                || (type?.Contains("approval", StringComparison.OrdinalIgnoreCase) ?? false);
+            if (type is null) return null;
 
-            return isLifecycle ? (type, GetString(payload, "reason")) : (null, null);
+            bool isLifecycle = type is "task_started" or "task_complete" or "turn_aborted"
+                || type.Contains("approval", StringComparison.OrdinalIgnoreCase);
+
+            return isLifecycle ? new LifecycleEvent(type, GetString(payload, "reason"), GetTime(root)) : null;
         }
         catch
         {
             // A partial first line, because we started partway through the file.
-            return (null, null);
+            return null;
         }
     }
+
+    private static DateTimeOffset? GetTime(JsonElement record)
+        => DateTimeOffset.TryParse(
+            GetString(record, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+                ? time.ToUniversalTime()
+                : null;
 
     private static string? GetString(JsonElement element, string name)
         => element.ValueKind == JsonValueKind.Object
