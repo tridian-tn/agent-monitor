@@ -19,12 +19,22 @@ public sealed class CodexProvider : ISessionProvider
     // to include a long one. How recent it really is comes from its log.
     private static readonly TimeSpan Lookback = TimeSpan.FromDays(1);
 
+    // Finding sessions means listing processes and copying a database, so it's done less
+    // often than checking on the ones we know about.
+    private static readonly TimeSpan FindInterval = TimeSpan.FromSeconds(5);
+
     private readonly CodexPaths _paths;
     private readonly ThreadDbScanner _dbScanner;
     private readonly RolloutScanner _fileScanner;
     private readonly RolloutStatusReader _status = new();
     private readonly TimeSpan _recencyWindow;
     private readonly TimeSpan _workingWindow;
+
+    // Who started each session, by log. It's in the first record, so it never changes.
+    private readonly Dictionary<string, string> _originators = new();
+
+    private IReadOnlyList<RolloutMeta> _found = Array.Empty<RolloutMeta>();
+    private DateTimeOffset? _lastFind;
 
     public CodexProvider(string? rootOverride = null, TimeSpan? recencyWindow = null, TimeSpan? workingWindow = null)
     {
@@ -40,24 +50,23 @@ public sealed class CodexProvider : ISessionProvider
     public bool IsInstalled => _paths.Exists;
 
     public IReadOnlyList<AgentSession> GetSessions()
-    {
-        return _paths.Exists && CodexProcess.IsRunning()
-            ? ReadSessions(DateTimeOffset.UtcNow)
-            : Array.Empty<AgentSession>();
-    }
+        => ReadSessions(DateTimeOffset.UtcNow, CodexProcess.IsRunning);
 
-    /// <summary>Reads the recent sessions, whether or not Codex is running.</summary>
-    internal IReadOnlyList<AgentSession> ReadSessions(DateTimeOffset now)
+    /// <summary>Reads the recent sessions.</summary>
+    /// <param name="now">The current time</param>
+    /// <param name="isRunning">Checks whether Codex is running, as there are no sessions if it isn't</param>
+    /// <returns>The sessions</returns>
+    internal IReadOnlyList<AgentSession> ReadSessions(DateTimeOffset now, Func<bool> isRunning)
     {
-        var lookback = _recencyWindow > Lookback ? _recencyWindow : Lookback;
-
-        // Prefer the desktop app's thread registry (richer titles, archived filter);
-        // fall back to scanning rollout files for a pure-CLI install.
-        var metas = _dbScanner.TryRecentSessions(lookback, now)
-            ?? _fileScanner.RecentSessions(lookback, now);
+        // The clock can go back, which shouldn't stop us looking.
+        if (_lastFind is not DateTimeOffset last || now < last || now - last >= FindInterval)
+        {
+            _found = _paths.Exists && isRunning() ? FindSessions(now) : Array.Empty<RolloutMeta>();
+            _lastFind = now;
+        }
 
         var sessions = new List<AgentSession>();
-        foreach (var meta in metas)
+        foreach (var meta in _found)
         {
             // Cloud threads have no local log, and Codex compresses the logs of old ones.
             if (!File.Exists(meta.Path)) continue;
@@ -65,7 +74,7 @@ public sealed class CodexProvider : ISessionProvider
             var (status, detail, lastActivity) = _status.Read(meta.Path, _workingWindow);
             if (lastActivity is null || now - lastActivity > _recencyWindow) continue;
 
-            var originator = meta.Originator ?? RolloutScanner.ReadMeta(meta.Path)?.Originator;
+            var originator = meta.Originator ?? OriginatorFor(meta.Path);
             sessions.Add(new AgentSession
             {
                 ProviderId = Id,
@@ -82,6 +91,25 @@ public sealed class CodexProvider : ISessionProvider
         }
 
         return sessions;
+    }
+
+    private IReadOnlyList<RolloutMeta> FindSessions(DateTimeOffset now)
+    {
+        var lookback = _recencyWindow > Lookback ? _recencyWindow : Lookback;
+
+        // Prefer the desktop app's thread registry (richer titles, archived filter);
+        // fall back to scanning rollout files for a pure-CLI install.
+        return _dbScanner.TryRecentSessions(lookback, now)
+            ?? _fileScanner.RecentSessions(lookback, now);
+    }
+
+    private string? OriginatorFor(string path)
+    {
+        if (_originators.TryGetValue(path, out var known)) return known;
+
+        var originator = RolloutScanner.ReadMeta(path)?.Originator;
+        if (originator is not null) _originators[path] = originator;
+        return originator;
     }
 
     /// <summary>

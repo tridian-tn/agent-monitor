@@ -20,6 +20,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly StatusAggregator _aggregator;
     private readonly AttentionTracker _tracker = new();
     private readonly System.Windows.Forms.Timer _timer;
+    private readonly BackgroundPoller<PollResult> _poller;
 
     private readonly HookInstaller _hooks = new();
     private readonly AppSettings _settings = AppSettings.Load();
@@ -30,10 +31,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private HashSet<string> _lastNeedsYou = new();
     private readonly NotifiedSessions _notified = new();
 
+    private sealed record PollResult(
+        AggregateStatus Status,
+        TrayColor Color,
+        IReadOnlyList<AgentSession> NeedsYou,
+        IReadOnlyList<AgentSession> NewlyReady);
+
     public TrayApplicationContext()
     {
         var claude = new ClaudeCodeProvider();
-        claude.DeleteOldHookMarkers();
+        _ = Task.Run(claude.DeleteOldHookMarkers);
 
         var providers = new ISessionProvider[]
         {
@@ -56,14 +63,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         _notifyIcon.BalloonTipClicked += (_, _) => OpenNotified();
 
+        // Results come back to this thread through the synchronisation context, which the
+        // menu above will have set up.
+        _poller = new BackgroundPoller<PollResult>(Poll, Apply);
+
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
-        _timer.Tick += (_, _) => Refresh();
+        _timer.Tick += (_, _) => _ = _poller.TickAsync();
         _timer.Start();
 
         Refresh();
     }
 
-    private void Refresh()
+    private void Refresh() => _ = _poller.RefreshAsync();
+
+    /// <summary>Reads everything that can be slow. Runs in the background.</summary>
+    private PollResult Poll()
     {
         var status = _aggregator.Compute();
         var (color, needsYou) = _tracker.Evaluate(
@@ -72,15 +86,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ForegroundWindow.GetForegroundPid,
             ForegroundWindow.BuildParentMap);
 
-        _lastStatus = status;
-        _lastColor = color;
-        _lastNeedsYou = needsYou.Select(SessionKey).ToHashSet();
+        return new PollResult(status, color, needsYou, _tracker.NewlyReady);
+    }
 
-        _notifyIcon.Icon = _renderer.Get(color);
-        _notifyIcon.Text = Truncate($"{color}: {status.Summary}", 63);
+    private void Apply(PollResult result)
+    {
+        _lastStatus = result.Status;
+        _lastColor = result.Color;
+        _lastNeedsYou = result.NeedsYou.Select(SessionKey).ToHashSet();
 
-        if (_settings.FlashOnReady && _tracker.NewlyReady.Count > 0) _flash.Flash();
-        if (_settings.NotifyOnReady) Notify(_tracker.NewlyReady);
+        _notifyIcon.Icon = _renderer.Get(result.Color);
+        _notifyIcon.Text = Truncate($"{result.Color}: {result.Status.Summary}", 63);
+
+        if (_settings.FlashOnReady && result.NewlyReady.Count > 0) _flash.Flash();
+        if (_settings.NotifyOnReady) Notify(result.NewlyReady);
     }
 
     private void Notify(IReadOnlyList<AgentSession> newlyReady)
@@ -138,18 +157,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var menu = _notifyIcon.ContextMenuStrip!;
         menu.Items.Clear();
 
-        var status = _lastStatus ?? _aggregator.Compute();
-
-        menu.Items.Add(new ToolStripMenuItem($"{_lastColor} — {status.Summary}") { Enabled = false });
+        var summary = _lastStatus is null ? "Agent Monitor" : $"{_lastColor} — {_lastStatus.Summary}";
+        menu.Items.Add(new ToolStripMenuItem(summary) { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
 
-        if (status.Sessions.Count == 0)
+        if (_lastStatus is null)
+        {
+            // The first poll hasn't finished.
+            menu.Items.Add(new ToolStripMenuItem("Checking sessions…") { Enabled = false });
+        }
+        else if (_lastStatus.Sessions.Count == 0)
         {
             menu.Items.Add(new ToolStripMenuItem("No active sessions") { Enabled = false });
         }
         else
         {
-            foreach (var session in status.Sessions.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase))
+            foreach (var session in _lastStatus.Sessions.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase))
             {
                 // A single & in a menu item underlines the next letter instead of showing.
                 var item = new ToolStripMenuItem(DescribeSession(session).Replace("&", "&&"))
@@ -349,6 +372,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (disposing)
         {
+            _poller.Stop();
             _timer.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();

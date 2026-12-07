@@ -23,6 +23,16 @@ internal sealed class RolloutStatusReader
 {
     private const int TailBytes = 64 * 1024;
 
+    // Where each log had been read to, so that only what's been added has to be read.
+    private readonly Dictionary<string, LastRead> _lastReads = new();
+
+    /// <summary>What's known about a log so far.</summary>
+    /// <param name="Length">The log's length when it was read</param>
+    /// <param name="NextStart">The start of the first line that wasn't complete</param>
+    /// <param name="Event">The last turn-lifecycle event</param>
+    /// <param name="LastRecord">The time of the last record</param>
+    private sealed record LastRead(long Length, long NextStart, LifecycleEvent? Event, DateTimeOffset? LastRecord);
+
     private sealed record LifecycleEvent(string Type, string? AbortReason, DateTimeOffset? Time);
 
     /// <summary>
@@ -73,42 +83,80 @@ internal sealed class RolloutStatusReader
     }
 
     /// <summary>
-    /// Finds the last turn-lifecycle <c>event_msg</c> and the time of the last record. It
-    /// starts with the end of the file and reads further back if there's no event there. A
-    /// turn only logs its start and end, so a long one can push its <c>task_started</c> well
-    /// outside the tail.
+    /// Finds the last turn-lifecycle <c>event_msg</c> and the time of the last record. If the
+    /// file can't be read, the last answer is used again.
     /// </summary>
     /// <param name="path">The rollout to read</param>
     /// <returns>The event and the time of the last record, each null if not found</returns>
-    private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) ReadEnd(string path)
+    private (LifecycleEvent? Event, DateTimeOffset? LastRecord) ReadEnd(string path)
     {
+        var last = _lastReads.GetValueOrDefault(path);
         try
         {
             using var fs = new FileStream(
                 path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             long length = fs.Length;
 
-            for (long window = TailBytes; ; window *= 4)
+            // The write time isn't checked, because it can stay the same while the log grows.
+            if (last?.Length != length)
             {
-                long start = Math.Max(0, length - window);
-                var last = ScanFrom(fs, start);
-                if (last.Event is not null) return last;
-                if (start > 0) continue;
+                // Logs are only ever added to, so a shorter one has been replaced.
+                if (last?.Length > length) last = null;
+
+                // Found first, so that anything added during the scan is read again next time.
+                long nextStart = FindLastLineStart(fs, length);
+                var (lastEvent, lastRecord) = last is null ? FindFromEnd(fs, length) : ScanFrom(fs, last.NextStart);
+                last = new LastRead(length, nextStart, lastEvent ?? last?.Event, lastRecord ?? last?.LastRecord);
+                _lastReads[path] = last;
 
                 // Normal for a new session, but a long one should have started a turn by now.
-                if (length > TailBytes)
+                if (last.Event is null && length > TailBytes)
                 {
                     Problems.Report("codex/no-turns", $"No turn events found in {path}");
                 }
-
-                return last;
             }
+
+            return (last.Event, last.LastRecord);
         }
         catch (Exception ex)
         {
             Problems.Report("codex/rollout-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
-            return (null, null);
+            return (last?.Event, last?.LastRecord);
         }
+    }
+
+    /// <summary>
+    /// Reads a log for the first time, starting with the end and going further back if
+    /// there's no event there. A turn only logs its start and end, so a long one can push its
+    /// <c>task_started</c> well outside the tail.
+    /// </summary>
+    private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) FindFromEnd(FileStream fs, long length)
+    {
+        for (long window = TailBytes; ; window *= 4)
+        {
+            long start = Math.Max(0, length - window);
+            var found = ScanFrom(fs, start);
+            if (found.Event is not null || start == 0) return found;
+        }
+    }
+
+    /// <summary>Finds where the last line starts, which is the end if that line is complete.</summary>
+    private static long FindLastLineStart(FileStream fs, long length)
+    {
+        var buffer = new byte[4096];
+        for (long end = length; end > 0;)
+        {
+            long start = Math.Max(0, end - buffer.Length);
+            var block = buffer.AsSpan(0, (int)(end - start));
+            fs.Seek(start, SeekOrigin.Begin);
+            fs.ReadExactly(block);
+
+            int newline = block.LastIndexOf((byte)'\n');
+            if (newline >= 0) return start + newline + 1;
+            end = start;
+        }
+
+        return 0;
     }
 
     private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) ScanFrom(FileStream fs, long start)
