@@ -162,7 +162,9 @@ internal sealed class AttentionTracker
         int foreground, IReadOnlyList<AgentSession> sessions, Func<Dictionary<int, int>> parentMap)
     {
         var pids = sessions.Select(s => s.ProcessId).OfType<int>().Order().Prepend(foreground).ToArray();
-        if (_parents is null || !pids.SequenceEqual(_parentsFor))
+
+        // An empty map means the processes couldn't be listed, so try again.
+        if (_parents is not { Count: > 0 } || !pids.SequenceEqual(_parentsFor))
         {
             _parents = parentMap();
             _parentsFor = pids;

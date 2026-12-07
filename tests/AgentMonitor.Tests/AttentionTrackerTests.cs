@@ -187,6 +187,18 @@ public class AttentionTrackerTests
     }
 
     [Fact]
+    public void Process_map_is_tried_again_if_it_was_empty()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var session = Awaiting(Now, pid: 101);
+
+        Assert.Equal(TrayColor.Green, tracker.Evaluate(new[] { session }, Now, () => 200, () => new()).Color);
+        Assert.Equal(
+            TrayColor.Grey,
+            tracker.Evaluate(new[] { session }, Now, () => 200, () => new() { [101] = 200 }).Color);
+    }
+
+    [Fact]
     public void Working_only_is_amber()
     {
         var tracker = new AttentionTracker(Fresh);

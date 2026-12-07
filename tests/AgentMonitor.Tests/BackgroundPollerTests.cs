@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using AgentMonitor.Tray;
 using Xunit;
 
@@ -60,6 +61,46 @@ public class BackgroundPollerTests
 
         Assert.Empty(_applied);
         Assert.Equal(1, _polls);
+    }
+
+    /// <summary>Queues callbacks for the test to run on its own thread, as a UI thread would.</summary>
+    private sealed class QueueContext : SynchronizationContext
+    {
+        public BlockingCollection<Action> Queue { get; } = new();
+
+        public override void Post(SendOrPostCallback callback, object? state) => Queue.Add(() => callback(state));
+    }
+
+    [Fact]
+    public void Polls_in_the_background_and_applies_on_the_calling_thread()
+    {
+        var original = SynchronizationContext.Current;
+        var context = new QueueContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            int caller = Environment.CurrentManagedThreadId;
+            var applied = new List<(int Poll, int Apply)>();
+            var sut = new BackgroundPoller<int>(
+                () => Environment.CurrentManagedThreadId,
+                poll => applied.Add((poll, Environment.CurrentManagedThreadId)));
+
+            var run = sut.TickAsync();
+            _ = sut.RefreshAsync(); // the second poll has to come back here too
+            while (!run.IsCompleted)
+            {
+                Assert.True(context.Queue.TryTake(out var callback, TimeSpan.FromSeconds(10)));
+                callback();
+            }
+
+            Assert.Equal(2, applied.Count);
+            Assert.All(applied, a => Assert.NotEqual(caller, a.Poll));
+            Assert.All(applied, a => Assert.Equal(caller, a.Apply));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(original);
+        }
     }
 
     [Fact]
