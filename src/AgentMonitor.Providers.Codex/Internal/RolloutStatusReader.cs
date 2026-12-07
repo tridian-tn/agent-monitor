@@ -10,9 +10,12 @@ namespace AgentMonitor.Providers.Codex.Internal;
 /// <c>event_msg</c> markers, so the signal is clean:
 /// <list type="bullet">
 ///   <item><c>task_complete</c> — the turn finished → awaiting you.</item>
+///   <item><c>turn_aborted</c> — you stopped it → idle, or it hit its budget → awaiting you.</item>
 ///   <item>an <c>*approval*</c> request — Codex is blocked on you → awaiting you.</item>
 ///   <item><c>task_started</c> (no completion yet) or recent writes → working.</item>
 /// </list>
+/// Current versions of Codex don't log approval requests, so a turn that's blocked on
+/// one reads as working.
 /// </summary>
 internal sealed class RolloutStatusReader
 {
@@ -32,10 +35,18 @@ internal sealed class RolloutStatusReader
         }
 
         bool recentlyActive = DateTimeOffset.UtcNow - lastWrite <= workingWindow;
-        string? lastEvent = ReadLastLifecycleEvent(path);
+        var (lastEvent, abortReason) = ReadLastLifecycleEvent(path);
 
         if (lastEvent == "task_complete")
             return (SessionStatus.AwaitingInput, "finished", lastWrite);
+
+        // Checked before recency, because the abort itself is a recent write.
+        if (lastEvent == "turn_aborted")
+        {
+            return abortReason == "budget_limited"
+                ? (SessionStatus.AwaitingInput, "stopped at its budget limit", lastWrite)
+                : (SessionStatus.Idle, "interrupted", lastWrite);
+        }
 
         if (lastEvent is not null && lastEvent.Contains("approval", StringComparison.OrdinalIgnoreCase))
             return (SessionStatus.AwaitingInput, "needs approval", lastWrite);
@@ -46,57 +57,78 @@ internal sealed class RolloutStatusReader
         return (SessionStatus.Unknown, null, lastWrite);
     }
 
-    /// <summary>Returns the payload type of the last turn-lifecycle <c>event_msg</c>.</summary>
-    private static string? ReadLastLifecycleEvent(string path)
+    /// <summary>
+    /// Finds the last turn-lifecycle <c>event_msg</c>, starting with the end of the file
+    /// and reading further back if it isn't there. A turn only logs its start and end, so
+    /// a long one can push its <c>task_started</c> well outside the tail.
+    /// </summary>
+    /// <param name="path">The rollout to read</param>
+    /// <returns>The event's payload type and abort reason, or nulls if there isn't one</returns>
+    private static (string? Type, string? AbortReason) ReadLastLifecycleEvent(string path)
     {
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            long start = Math.Max(0, fs.Length - TailBytes);
-            fs.Seek(start, SeekOrigin.Begin);
-            using var reader = new StreamReader(fs, Encoding.UTF8);
+            long length = fs.Length;
 
-            string? last = null;
-            string? line;
-            while ((line = reader.ReadLine()) is not null)
+            for (long window = TailBytes; ; window *= 4)
             {
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-                var type = LifecycleType(line);
-                if (type is not null)
-                    last = type;
+                long start = Math.Max(0, length - window);
+                var last = ScanFrom(fs, start);
+                if (last.Type is not null || start == 0) return last;
             }
-            return last;
         }
         catch
         {
-            return null;
+            return (null, null);
         }
     }
 
-    private static string? LifecycleType(string line)
+    private static (string? Type, string? AbortReason) ScanFrom(FileStream fs, long start)
     {
+        fs.Seek(start, SeekOrigin.Begin);
+        using var reader = new StreamReader(fs, Encoding.UTF8, leaveOpen: true);
+
+        (string? Type, string? AbortReason) last = (null, null);
+        string? line;
+        while ((line = reader.ReadLine()) is not null)
+        {
+            var parsed = ParseLifecycle(line);
+            if (parsed.Type is not null) last = parsed;
+        }
+
+        return last;
+    }
+
+    private static (string? Type, string? AbortReason) ParseLifecycle(string line)
+    {
+        // Most of a long turn is messages and tool output, which aren't worth parsing.
+        if (!line.Contains("\"event_msg\"", StringComparison.Ordinal)) return (null, null);
+
         try
         {
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("type", out var t) || t.GetString() != "event_msg")
-                return null;
-            if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
-                return null;
-            if (!payload.TryGetProperty("type", out var pt))
-                return null;
+            if (GetString(root, "type") != "event_msg") return (null, null);
+            if (!root.TryGetProperty("payload", out var payload)) return (null, null);
 
-            var ptype = pt.GetString();
-            if (ptype is "task_started" or "task_complete"
-                || (ptype is not null && ptype.Contains("approval", StringComparison.OrdinalIgnoreCase)))
-                return ptype;
+            var type = GetString(payload, "type");
+            bool isLifecycle = type is "task_started" or "task_complete" or "turn_aborted"
+                || (type?.Contains("approval", StringComparison.OrdinalIgnoreCase) ?? false);
 
-            return null;
+            return isLifecycle ? (type, GetString(payload, "reason")) : (null, null);
         }
         catch
         {
-            return null;
+            // A partial first line, because we started partway through the file.
+            return (null, null);
         }
     }
+
+    private static string? GetString(JsonElement element, string name)
+        => element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
 }
