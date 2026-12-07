@@ -7,9 +7,9 @@ namespace AgentMonitor.Providers.ClaudeCode.Internal;
 /// recency:
 /// <list type="number">
 ///   <item>Daemon-backed sessions: the explicit <c>tempo</c> wins (via the heuristic).</item>
-///   <item>If a hook marker exists, use the event — but if the transcript has been
-///   written <em>after</em> the marker, the session has resumed work, so report
-///   Working (this catches the gap after a permission prompt is approved).</item>
+///   <item>If a hook marker exists, use the event — but if the transcript has an
+///   assistant record from <em>after</em> the marker, the session has resumed work, so
+///   report Working (this catches the gap after a permission prompt is approved).</item>
 ///   <item>No hook marker (hooks not installed, or none fired yet): fall back to the
 ///   transcript heuristic.</item>
 /// </list>
@@ -20,6 +20,7 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
 
     private readonly ClaudePaths _paths;
     private readonly HookStatusStore _hooks;
+    private readonly TranscriptStatusReader _transcript = new();
     private readonly HeuristicStatusInterpreter _fallback;
 
     public HookStatusInterpreter(
@@ -51,7 +52,7 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
         if (hook.Event == "SubagentStop")
             return (SessionStatus.Working, null, lastActivity);
 
-        // Stop / Notification mean "awaiting you" — unless the transcript grew after
+        // Stop / Notification mean "awaiting you" — unless the assistant has written since
         // the event, in which case the session resumed (e.g. an approved tool ran).
         if (HasResumedSince(record, hook.Timestamp))
             return (SessionStatus.Working, null, DateTimeOffset.UtcNow);
@@ -64,6 +65,11 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
         };
     }
 
+    /// <summary>
+    /// Checks for an assistant record newer than the event. The file's write time won't
+    /// do: reopening a finished session touches the transcript without adding a turn,
+    /// which would leave it showing as working.
+    /// </summary>
     private bool HasResumedSince(SessionRecord record, DateTimeOffset? eventTime)
     {
         if (eventTime is null)
@@ -73,14 +79,6 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
         if (path is null)
             return false;
 
-        try
-        {
-            var lastWrite = File.GetLastWriteTimeUtc(path);
-            return lastWrite > eventTime.Value + ResumeTolerance;
-        }
-        catch
-        {
-            return false;
-        }
+        return _transcript.ReadLastAssistantTime(path) > eventTime.Value + ResumeTolerance;
     }
 }

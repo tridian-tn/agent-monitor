@@ -37,6 +37,10 @@ public class HookStatusInterpreterTests : IDisposable
 
     private void SetTranscript(DateTime utc) => File.SetLastWriteTimeUtc(_transcript, utc);
 
+    private void WriteAssistant(DateTimeOffset ts)
+        => File.WriteAllText(_transcript,
+            $"{{\"type\":\"assistant\",\"timestamp\":\"{ts:o}\",\"message\":{{\"stop_reason\":\"tool_use\"}}}}\n");
+
     private HookStatusInterpreter Sut() => new(_paths);
 
     [Fact]
@@ -85,7 +89,22 @@ public class HookStatusInterpreterTests : IDisposable
     public void Stop_then_activity_reads_as_working_resumed()
     {
         WriteMarker("Stop", DateTimeOffset.UtcNow.AddSeconds(-30));
-        SetTranscript(DateTime.UtcNow); // transcript newer than the marker => resumed
+        WriteAssistant(DateTimeOffset.UtcNow); // assistant turn newer than the marker => resumed
         Assert.Equal(SessionStatus.Working, Sut().Interpret(Record()).Status);
+    }
+
+    [Fact]
+    public void Stop_then_reopened_without_a_new_turn_stays_finished()
+    {
+        var finished = DateTimeOffset.UtcNow.AddDays(-3);
+        WriteAssistant(finished.AddSeconds(-1));
+        WriteMarker("Stop", finished);
+        SetTranscript(DateTime.UtcNow); // reopening touches the file
+
+        var (status, detail, lastActivity) = Sut().Interpret(Record());
+
+        Assert.Equal(SessionStatus.AwaitingInput, status);
+        Assert.Equal("finished", detail);
+        Assert.Equal(finished, lastActivity);
     }
 }

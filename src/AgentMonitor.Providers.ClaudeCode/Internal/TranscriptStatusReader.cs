@@ -62,6 +62,11 @@ internal sealed class TranscriptStatusReader
         return (SessionStatus.Working, null, lastWrite);
     }
 
+    /// <summary>Reads when the most recent assistant record was written.</summary>
+    /// <param name="path">The transcript to read</param>
+    /// <returns>The record's own timestamp, or null if there's no dated assistant record</returns>
+    public DateTimeOffset? ReadLastAssistantTime(string path) => ReadLastAssistant(path).Timestamp;
+
     private static (string? StopReason, DateTimeOffset? Timestamp) ReadLastAssistant(string path)
     {
         try

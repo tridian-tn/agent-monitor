@@ -22,6 +22,21 @@ internal sealed class SessionRecord
     /// <summary>Label only: "cli" by default, "claude-desktop" from the desktop app.</summary>
     [JsonPropertyName("entrypoint")] public string? Entrypoint { get; set; }
 
+    /// <summary>The session's display name, if it has one.</summary>
+    [JsonPropertyName("name")] public string? Name { get; set; }
+
+    /// <summary>Where the name came from. "derived" means it was generated, not chosen.</summary>
+    [JsonPropertyName("nameSource")] public string? NameSource { get; set; }
+
+    /// <summary>"busy" | "waiting" | "idle" | "shell". Missing in older versions.</summary>
+    [JsonPropertyName("status")] public string? Status { get; set; }
+
+    /// <summary>What a waiting session needs, e.g. "permission prompt".</summary>
+    [JsonPropertyName("waitingFor")] public string? WaitingFor { get; set; }
+
+    /// <summary>When the status was last written, in Unix milliseconds.</summary>
+    [JsonPropertyName("statusUpdatedAt")] public long? StatusUpdatedAt { get; set; }
+
     // The following are populated for daemon/background sessions and provide an
     // explicit, high-fidelity status that the interpreter prefers when present.
 

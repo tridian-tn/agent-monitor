@@ -21,9 +21,8 @@ public sealed class ClaudeCodeProvider : ISessionProvider
         _paths = new ClaudePaths(rootOverride);
         _registry = new SessionRegistryReader(_paths);
         _hooks = new HookStatusStore(_paths);
-        // The hook-aware interpreter falls back to the transcript heuristic when no
-        // hook markers are present, so it is always safe to use.
-        _interpreter = new HookStatusInterpreter(_paths);
+        // Falls back to hook markers, then the transcript, when the registry has no status.
+        _interpreter = new RegistryStatusInterpreter(_paths);
     }
 
     public string Id => "claude-code";
@@ -71,13 +70,21 @@ public sealed class ClaudeCodeProvider : ISessionProvider
     private static bool IsInteractive(SessionRecord record)
         => string.IsNullOrEmpty(record.Kind) || record.Kind == "interactive";
 
-    private static string TitleFor(SessionRecord record)
+    private const int MaxTitle = 48;
+
+    internal static string TitleFor(SessionRecord record)
     {
+        // A generated name says less than the folder does.
+        if (!string.IsNullOrWhiteSpace(record.Name) && record.NameSource != "derived")
+        {
+            var name = record.Name.Trim().ReplaceLineEndings(" ");
+            return name.Length <= MaxTitle ? name : name[..MaxTitle].TrimEnd() + "…";
+        }
+
         if (!string.IsNullOrEmpty(record.Cwd))
         {
-            var name = Path.GetFileName(record.Cwd.TrimEnd('\\', '/'));
-            if (!string.IsNullOrEmpty(name))
-                return name;
+            var folder = Path.GetFileName(record.Cwd.TrimEnd('\\', '/'));
+            if (!string.IsNullOrEmpty(folder)) return folder;
         }
 
         return record.SessionId.Length >= 8 ? record.SessionId[..8] : record.SessionId;
