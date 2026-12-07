@@ -23,6 +23,7 @@
     <Compile Include="..\..\src\AgentMonitor.Tray\AttentionTracker.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\ForegroundWindow.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\AppSettings.cs" />
+    <Compile Include="..\..\src\AgentMonitor.Tray\NotifiedSessions.cs" />
   </ItemGroup>
 
 </Project>

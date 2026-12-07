@@ -57,8 +57,9 @@ internal sealed class RolloutScanner
         {
             return Directory.EnumerateFiles(_paths.SessionsDir, "rollout-*.jsonl", SearchOption.AllDirectories);
         }
-        catch
+        catch (Exception ex)
         {
+            Problems.Report("codex/rollout-list", $"Couldn't list {_paths.SessionsDir}", ex, mayBeTemporary: true);
             return Array.Empty<string>();
         }
     }

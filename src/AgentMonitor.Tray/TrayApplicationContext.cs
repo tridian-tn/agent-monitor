@@ -28,7 +28,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private AggregateStatus? _lastStatus;
     private TrayColor _lastColor = TrayColor.Grey;
     private HashSet<string> _lastNeedsYou = new();
-    private AgentSession? _lastNotified;
+    private readonly NotifiedSessions _notified = new();
 
     public TrayApplicationContext()
     {
@@ -49,11 +49,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
             Text = "Agent Monitor",
             ContextMenuStrip = new ContextMenuStrip(),
         };
-        _notifyIcon.ContextMenuStrip!.Opening += (_, _) => RebuildMenu();
-        _notifyIcon.BalloonTipClicked += (_, _) =>
+        _notifyIcon.ContextMenuStrip!.Opening += (_, e) =>
         {
-            if (_lastNotified is not null) OpenSession(_lastNotified);
+            RebuildMenu();
+            e.Cancel = false; // it starts out true if the menu was empty
         };
+        _notifyIcon.BalloonTipClicked += (_, _) => OpenNotified();
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += (_, _) => Refresh();
@@ -71,10 +72,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ForegroundWindow.GetForegroundPid,
             ForegroundWindow.BuildParentMap);
 
-        // Only sessions that weren't waiting last time, so each one pings once rather
-        // than every second while it keeps waiting.
-        var newlyReady = needsYou.Where(s => !_lastNeedsYou.Contains(SessionKey(s))).ToList();
-
         _lastStatus = status;
         _lastColor = color;
         _lastNeedsYou = needsYou.Select(SessionKey).ToHashSet();
@@ -82,8 +79,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _notifyIcon.Icon = _renderer.Get(color);
         _notifyIcon.Text = Truncate($"{color}: {status.Summary}", 63);
 
-        if (_settings.FlashOnReady && newlyReady.Count > 0) _flash.Flash();
-        if (_settings.NotifyOnReady) Notify(newlyReady);
+        if (_settings.FlashOnReady && _tracker.NewlyReady.Count > 0) _flash.Flash();
+        if (_settings.NotifyOnReady) Notify(_tracker.NewlyReady);
     }
 
     private void Notify(IReadOnlyList<AgentSession> newlyReady)
@@ -91,8 +88,28 @@ internal sealed class TrayApplicationContext : ApplicationContext
         foreach (var session in newlyReady)
         {
             var detail = string.IsNullOrEmpty(session.Detail) ? "is ready for you" : session.Detail;
-            _lastNotified = session; // Windows doesn't say which notification was clicked
+            _notified.Add(session, DateTimeOffset.UtcNow);
             _notifyIcon.ShowBalloonTip(3000, $"{session.Title} — ready for you", detail, ToolTipIcon.Info);
+        }
+    }
+
+    /// <summary>
+    /// Opens the session whose notification was clicked, or the menu if it could have been
+    /// one of several.
+    /// </summary>
+    private void OpenNotified()
+    {
+        var sessions = _notified.FindClicked(DateTimeOffset.UtcNow);
+        if (sessions.Count == 1)
+        {
+            OpenSession(sessions[0]);
+        }
+        else if (sessions.Count > 1)
+        {
+            // Without the focus, the menu wouldn't close when you click somewhere else.
+            var menu = _notifyIcon.ContextMenuStrip!;
+            SessionWindow.Focus(menu.Handle);
+            menu.Show(Cursor.Position);
         }
     }
 
@@ -110,7 +127,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
 
-        _lastNotified = null;
+        _notified.Clear();
         _notifyIcon.ShowBalloonTip(3000, session.Title, "Couldn't bring this session's window to the front.", ToolTipIcon.Warning);
     }
 
@@ -273,17 +290,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         try
         {
-            if (install)
-                _hooks.Install();
-            else
-                _hooks.Uninstall();
+            bool backedUp = install ? _hooks.Install() : _hooks.Uninstall();
 
-            MessageBox.Show(
-                $"Hooks {(install ? "installed" : "removed")}.\n\nSettings: {_hooks.SettingsPath}\n" +
-                "A backup was saved as settings.json.bak.\n\n" +
-                "New Claude Code sessions will report precise status; existing sessions " +
-                "pick it up on their next turn.",
-                "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            var message = $"Hooks {(install ? "installed" : "removed")}.\n\nSettings: {_hooks.SettingsPath}";
+            if (backedUp) message += "\nA backup was saved as settings.json.bak.";
+            if (install)
+            {
+                message += "\n\nNew Claude Code sessions will report precise status; existing sessions "
+                    + "pick it up on their next turn.";
+            }
+
+            MessageBox.Show(message, "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {

@@ -92,6 +92,76 @@ public class AttentionTrackerTests
         Assert.Equal(TrayColor.Green, tracker.Evaluate(new[] { again }, Now.AddSeconds(9), NoFocus, NoMap).Color);
     }
 
+    /// <summary>Evaluates the sessions and returns the IDs of the ones that pinged.</summary>
+    private static string[] Pings(AttentionTracker tracker, int seconds, params AgentSession[] sessions)
+    {
+        tracker.Evaluate(sessions, Now.AddSeconds(seconds), NoFocus, NoMap);
+        return tracker.NewlyReady.Select(s => s.SessionId).ToArray();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Session_that_vanishes_for_a_moment_does_not_ping_again(bool seen)
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var session = Awaiting(Now);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, session));
+        if (seen) tracker.Acknowledge(session);
+
+        Assert.Empty(Pings(tracker, 2, session));
+        Assert.Empty(Pings(tracker, 3)); // its registry file couldn't be read
+        Assert.Empty(Pings(tracker, 4, session));
+        Assert.Empty(Pings(tracker, 5, session with { Status = SessionStatus.Idle })); // nor its transcript
+        Assert.Empty(Pings(tracker, 6, session));
+
+        var color = tracker.Evaluate(new[] { session }, Now.AddSeconds(7), NoFocus, NoMap).Color;
+        Assert.Equal(seen ? TrayColor.Grey : TrayColor.Green, color);
+    }
+
+    [Fact]
+    public void Session_pings_again_after_working_or_being_gone_for_a_while()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Awaiting(Now)));
+        Assert.Empty(Pings(tracker, 2, Working("s1")));
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 3, Awaiting(Now.AddSeconds(3))));
+
+        Assert.Empty(Pings(tracker, 10));
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 11, Awaiting(Now.AddSeconds(11))));
+    }
+
+    [Fact]
+    public void Session_that_finishes_again_while_it_is_hidden_pings()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Awaiting(Now)));
+        Assert.Empty(Pings(tracker, 2));
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 3, Awaiting(Now.AddSeconds(2))));
+    }
+
+    [Fact]
+    public void Session_that_keeps_waiting_does_not_ping_when_its_time_moves()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Awaiting(Now)));
+        Assert.Empty(Pings(tracker, 2, Awaiting(Now.AddSeconds(2))));
+    }
+
+    [Fact]
+    public void Seen_session_pings_if_it_finishes_again_before_the_next_poll()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        Pings(tracker, 1, Awaiting(Now));
+        tracker.Acknowledge(Awaiting(Now));
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 2, Awaiting(Now.AddSeconds(2))));
+    }
+
     [Fact]
     public void Working_only_is_amber()
     {

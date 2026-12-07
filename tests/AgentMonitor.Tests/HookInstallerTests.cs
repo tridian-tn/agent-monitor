@@ -55,6 +55,20 @@ public class HookInstallerTests : IDisposable
     }
 
     [Fact]
+    public void Backup_is_only_claimed_when_there_was_one()
+    {
+        var installer = new HookInstaller();
+        Assert.False(installer.Uninstall()); // nothing of ours to remove
+
+        File.Delete(_settings);
+        Assert.False(installer.Install());
+        Assert.False(File.Exists(_settings + ".bak"));
+
+        Assert.True(installer.Uninstall());
+        Assert.True(File.Exists(_settings + ".bak"));
+    }
+
+    [Fact]
     public void Install_is_idempotent()
     {
         var installer = new HookInstaller();

@@ -17,16 +17,42 @@ namespace AgentMonitor.Tray;
 /// </summary>
 internal sealed class AttentionTracker
 {
-    private readonly TimeSpan _freshWindow;
+    // A file that's locked for a moment can hide a session, or its status, for a poll or
+    // two. Forgetting it straight away would ping you again when it came back.
+    private static readonly TimeSpan ForgetAfter = TimeSpan.FromSeconds(5);
 
-    // sessionKey -> the LastActivity we've already acknowledged, which is null for a
-    // session that doesn't report one.
-    private readonly Dictionary<string, DateTimeOffset?> _seen = new();
+    private readonly TimeSpan _freshWindow;
+    private readonly Dictionary<string, WaitingSession> _waiting = new();
+    private DateTimeOffset _lastEvaluated;
+
+    /// <summary>What we remember about a session that's waiting for you.</summary>
+    private sealed class WaitingSession
+    {
+        /// <summary>When it was last evaluated as waiting.</summary>
+        public DateTimeOffset LastWaiting { get; set; }
+
+        /// <summary>Its LastActivity at that point.</summary>
+        public DateTimeOffset? LastActivity { get; set; }
+
+        public bool IsSeen { get; set; }
+
+        /// <summary>The LastActivity you've seen, which is null if the session doesn't report one.</summary>
+        public DateTimeOffset? SeenActivity { get; set; }
+
+        /// <summary>True if it's been in <see cref="NewlyReady"/> since it started needing you.</summary>
+        public bool IsAnnounced { get; set; }
+    }
 
     public AttentionTracker(TimeSpan? freshWindow = null)
     {
         _freshWindow = freshWindow ?? TimeSpan.FromMinutes(5);
     }
+
+    /// <summary>
+    /// The sessions that started needing you in the last <see cref="Evaluate"/>. Each is only
+    /// here once, rather than every time it's evaluated while it keeps waiting.
+    /// </summary>
+    public IReadOnlyList<AgentSession> NewlyReady { get; private set; } = Array.Empty<AgentSession>();
 
     public (TrayColor Color, IReadOnlyList<AgentSession> NeedsYou) Evaluate(
         IReadOnlyList<AgentSession> sessions,
@@ -36,11 +62,26 @@ internal sealed class AttentionTracker
     {
         var awaiting = sessions.Where(s => s.Status == SessionStatus.AwaitingInput).ToList();
 
-        // Forget acknowledgements for sessions that are no longer awaiting, so a
-        // later finish is treated as a brand-new ping.
-        var awaitingKeys = awaiting.Select(Key).ToHashSet();
-        foreach (var stale in _seen.Keys.Where(k => !awaitingKeys.Contains(k)).ToList())
-            _seen.Remove(stale);
+        foreach (var session in awaiting)
+        {
+            // If it's back from a gap with newer activity, it's finished again since.
+            var waiting = Remember(session);
+            bool wasAway = waiting.LastWaiting != _lastEvaluated;
+            if (wasAway && session.LastActivity > waiting.LastActivity) waiting.IsAnnounced = false;
+
+            waiting.LastWaiting = now;
+            waiting.LastActivity = session.LastActivity;
+        }
+
+        _lastEvaluated = now;
+
+        // Forget sessions that have gone back to work or been gone for a while, so a later
+        // finish is treated as a brand-new ping.
+        var working = sessions.Where(s => s.Status == SessionStatus.Working).Select(Key).ToHashSet();
+        foreach (var (key, waiting) in _waiting)
+        {
+            if (working.Contains(key) || now - waiting.LastWaiting > ForgetAfter) _waiting.Remove(key);
+        }
 
         // Only inspect the foreground when there's something a glance could clear.
         bool anyCandidate = awaiting.Any(s => IsFreshAndUnseen(s, now));
@@ -56,6 +97,7 @@ internal sealed class AttentionTracker
                 && ForegroundWindow.ShareLineage(p, fgPid, parents)) == 1;
 
         var needsYou = new List<AgentSession>();
+        var newlyReady = new List<AgentSession>();
         foreach (var session in awaiting)
         {
             if (focusIsPrecise && fg is int focusPid && session.ProcessId is int sessionPid
@@ -65,9 +107,14 @@ internal sealed class AttentionTracker
                 Acknowledge(session); // you're looking at this specific session
             }
 
-            if (IsFreshAndUnseen(session, now))
-                needsYou.Add(session);
+            bool isReady = IsFreshAndUnseen(session, now);
+            var waiting = Remember(session);
+            if (isReady) needsYou.Add(session);
+            if (isReady && !waiting.IsAnnounced) newlyReady.Add(session);
+            waiting.IsAnnounced = isReady;
         }
+
+        NewlyReady = newlyReady;
 
         var color = needsYou.Count > 0
             ? TrayColor.Green
@@ -80,14 +127,32 @@ internal sealed class AttentionTracker
 
     /// <summary>Marks a waiting session as seen, until it next finishes or needs you.</summary>
     public void Acknowledge(AgentSession session)
-        => _seen[Key(session)] = session.LastActivity;
+    {
+        var waiting = Remember(session);
+        waiting.IsSeen = true;
+        waiting.SeenActivity = session.LastActivity;
+        waiting.IsAnnounced = false; // so the next finish pings
+    }
+
+    private WaitingSession Remember(AgentSession session)
+    {
+        if (!_waiting.TryGetValue(Key(session), out var waiting))
+        {
+            waiting = new WaitingSession();
+            _waiting.Add(Key(session), waiting);
+        }
+
+        return waiting;
+    }
 
     private bool IsFreshAndUnseen(AgentSession session, DateTimeOffset now)
     {
         var since = session.LastActivity ?? now;
         bool fresh = now - since < _freshWindow;
-        bool seen = _seen.TryGetValue(Key(session), out var acked)
-            && (session.LastActivity is null ? acked is null : acked >= session.LastActivity);
+        bool seen = _waiting.TryGetValue(Key(session), out var waiting) && waiting.IsSeen
+            && (session.LastActivity is null
+                ? waiting.SeenActivity is null
+                : waiting.SeenActivity >= session.LastActivity);
         return fresh && !seen;
     }
 

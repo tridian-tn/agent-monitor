@@ -38,6 +38,9 @@ several tabs, you'll need to pick the tab yourself. Codex sessions from anywhere
 as the CLI or an IDE plugin, can't be opened, because there's no way to tell which window
 they're in.
 
+Windows doesn't say which notification was clicked. If you click one when several sessions
+have notified you in the last 30 seconds, the menu opens so you can choose.
+
 A session stops counting as waiting for you, and stops turning the icon green, when
 one of these happens:
 
