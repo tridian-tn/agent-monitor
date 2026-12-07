@@ -60,6 +60,45 @@ public class HookMarkerCleanupTests : IDisposable
     }
 
     [Fact]
+    public void Nothing_is_deleted_while_a_registry_file_is_locked()
+    {
+        WriteFile("open.json", 8);
+        var registryFile = Path.Combine(_root, "sessions", "1.json");
+        File.WriteAllText(registryFile, """{"pid":1234,"sessionId":"open"}""");
+
+        using (new FileStream(registryFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            new ClaudeCodeProvider(_root).DeleteOldHookMarkers();
+        }
+
+        Assert.Equal(new[] { "open.json" }, Remaining());
+    }
+
+    [Theory]
+    [InlineData("""{"pid":1234,"sess""")]
+    [InlineData("""{"pid":1234}""")]
+    public void Nothing_is_deleted_if_a_registry_file_has_no_usable_session(string content)
+    {
+        WriteFile("open.json", 8);
+        File.WriteAllText(Path.Combine(_root, "sessions", "1.json"), content);
+
+        new ClaudeCodeProvider(_root).DeleteOldHookMarkers();
+
+        Assert.Equal(new[] { "open.json" }, Remaining());
+    }
+
+    [Fact]
+    public void Nothing_is_deleted_if_the_registry_folder_is_missing()
+    {
+        WriteFile("open.json", 8);
+        Directory.Delete(Path.Combine(_root, "sessions"));
+
+        new ClaudeCodeProvider(_root).DeleteOldHookMarkers();
+
+        Assert.Equal(new[] { "open.json" }, Remaining());
+    }
+
+    [Fact]
     public void Missing_folder_is_fine()
     {
         Directory.Delete(_status);
