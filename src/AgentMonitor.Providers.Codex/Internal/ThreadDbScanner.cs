@@ -60,7 +60,7 @@ internal sealed class ThreadDbScanner
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT id, rollout_path, cwd, title, source
+            SELECT id, rollout_path, cwd, title
             FROM threads
             WHERE archived = 0
               AND rollout_path IS NOT NULL
@@ -76,9 +76,8 @@ internal sealed class ThreadDbScanner
             var rolloutPath = reader.GetString(1);
             var cwd = NormalizeCwd(reader.IsDBNull(2) ? null : reader.GetString(2));
             var title = reader.IsDBNull(3) ? null : reader.GetString(3);
-            var source = reader.IsDBNull(4) ? null : reader.GetString(4);
 
-            result.Add(new RolloutMeta(rolloutPath, id, cwd, source, title));
+            result.Add(new RolloutMeta(rolloutPath, id, cwd, Originator: null, title));
         }
 
         return result;

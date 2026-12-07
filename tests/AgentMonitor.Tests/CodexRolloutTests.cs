@@ -49,6 +49,38 @@ public class CodexRolloutTests : IDisposable
         Assert.Equal("finished", detail);
     }
 
+    private static string At(DateTimeOffset time, string record) => $"{{\"timestamp\":\"{time:o}\"," + record[1..];
+
+    [Theory]
+    [InlineData("task_complete")]
+    [InlineData("turn_aborted")]
+    [InlineData("exec_approval_request")]
+    public void Ended_turn_is_dated_by_its_event_and_not_the_file(string type)
+    {
+        var ended = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var path = Write(
+            At(ended.AddMinutes(-30), Event("task_started")) + "\n" + At(ended, Event(type)) + "\n"
+            + At(ended.AddSeconds(20), Event("token_count")) + "\n",
+            ended.UtcDateTime.AddMinutes(-30));
+
+        Assert.Equal(ended, _reader.Read(path, Window).LastActivity);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"timestamp\":\"2026-")]
+    public void Running_turn_is_dated_by_its_last_whole_record(string halfWritten)
+    {
+        var latest = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var path = Write(
+            At(latest.AddMinutes(-30), Event("task_started")) + "\n" + At(latest, AssistantMsg) + "\n" + halfWritten,
+            latest.UtcDateTime.AddMinutes(-30));
+
+        var (status, _, lastActivity) = _reader.Read(path, Window);
+        Assert.Equal(SessionStatus.Working, status);
+        Assert.Equal(latest, lastActivity);
+    }
+
     [Fact]
     public void TaskStarted_without_completion_reads_as_working()
     {
@@ -143,12 +175,15 @@ public class CodexScannerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(Sid, "vscode", "codex://threads/" + Sid)]
-    [InlineData(Sid, "cli", null)]
+    [InlineData(Sid, "Codex Desktop", "codex://threads/" + Sid)]
+    [InlineData(Sid, "codex_work_desktop", "codex://threads/" + Sid)]
+    [InlineData(Sid, "air-plugin:rider", null)]
+    [InlineData(Sid, "Claude Code", null)]
+    [InlineData(Sid, "codex-tui", null)]
     [InlineData(Sid, null, null)]
-    [InlineData("new?prompt=x", "vscode", null)]
-    public void Only_desktop_threads_with_a_valid_id_get_a_link(string id, string? source, string? expected)
-        => Assert.Equal(expected, CodexProvider.OpenUriFor(new RolloutMeta("x", id, null, source)));
+    [InlineData("new?prompt=x", "Codex Desktop", null)]
+    public void Only_desktop_threads_with_a_valid_id_get_a_link(string id, string? originator, string? expected)
+        => Assert.Equal(expected, CodexProvider.OpenUriFor(id, originator));
 
     [Fact]
     public void Rollout_is_found_while_codex_has_it_open_for_writing()
