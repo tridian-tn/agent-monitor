@@ -20,10 +20,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _timer;
 
     private readonly HookInstaller _hooks = new();
-    private readonly HashSet<string> _notifiedNeedsYou = new();
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly ReadyFlashOverlay _flash = new();
-    private bool _notificationsEnabled = true;
 
     private AggregateStatus? _lastStatus;
     private TrayColor _lastColor = TrayColor.Grey;
@@ -63,10 +61,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ForegroundWindow.GetForegroundPid,
             ForegroundWindow.BuildParentMap);
 
-        // Flash only on the rising edge into green — one glance-catcher per episode,
-        // not a re-flash every second while a session keeps waiting.
-        if (_settings.FlashOnReady && color == TrayColor.Green && _lastColor != TrayColor.Green)
-            _flash.Flash();
+        // Only sessions that weren't waiting last time, so each one pings once rather
+        // than every second while it keeps waiting.
+        var newlyReady = needsYou.Where(s => !_lastNeedsYou.Contains(SessionKey(s))).ToList();
 
         _lastStatus = status;
         _lastColor = color;
@@ -75,25 +72,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _notifyIcon.Icon = _renderer.Get(color);
         _notifyIcon.Text = Truncate($"{color}: {status.Summary}", 63);
 
-        NotifyNeedsYou(needsYou);
+        if (_settings.FlashOnReady && newlyReady.Count > 0) _flash.Flash();
+        if (_settings.NotifyOnReady) Notify(newlyReady);
     }
 
-    /// <summary>Balloons the moment a session newly enters the "needs you now" set.</summary>
-    private void NotifyNeedsYou(IReadOnlyList<AgentSession> needsYou)
+    private void Notify(IReadOnlyList<AgentSession> newlyReady)
     {
-        var current = needsYou.Select(SessionKey).ToHashSet();
-        _notifiedNeedsYou.RemoveWhere(k => !current.Contains(k));
-
-        foreach (var session in needsYou)
+        foreach (var session in newlyReady)
         {
-            if (!_notifiedNeedsYou.Add(SessionKey(session)))
-                continue; // already pinged for this episode
-
-            if (_notificationsEnabled)
-            {
-                var detail = string.IsNullOrEmpty(session.Detail) ? "is ready for you" : session.Detail;
-                _notifyIcon.ShowBalloonTip(3000, $"{session.Title} — ready for you", detail, ToolTipIcon.Info);
-            }
+            var detail = string.IsNullOrEmpty(session.Detail) ? "is ready for you" : session.Detail;
+            _notifyIcon.ShowBalloonTip(3000, $"{session.Title} — ready for you", detail, ToolTipIcon.Info);
         }
     }
 
@@ -138,10 +126,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         var notify = new ToolStripMenuItem("Notify when ready")
         {
-            Checked = _notificationsEnabled,
+            Checked = _settings.NotifyOnReady,
             CheckOnClick = true,
         };
-        notify.Click += (_, _) => _notificationsEnabled = notify.Checked;
+        notify.Click += (_, _) =>
+        {
+            _settings.NotifyOnReady = notify.Checked;
+            _settings.Save();
+        };
         menu.Items.Add(notify);
 
         var flash = new ToolStripMenuItem("Flash green circle when ready")
