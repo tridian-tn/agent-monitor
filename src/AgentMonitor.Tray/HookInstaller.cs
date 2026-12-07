@@ -3,13 +3,26 @@ using System.Text.Json.Nodes;
 
 namespace AgentMonitor.Tray;
 
+/// <summary>How much of the hook setup is in Claude Code's settings.</summary>
+internal enum HookInstallState
+{
+    NotInstalled,
+
+    /// <summary>Some of our hooks are missing, or they run a copy of the app in another folder.</summary>
+    NeedsReinstall,
+
+    Installed,
+}
+
 /// <summary>
 /// Installs and removes the Agent Monitor hook entries in Claude Code's
-/// user <c>settings.json</c>. Merges non-destructively (preserving any existing
-/// hooks) and takes a backup before writing.
+/// user <c>settings.json</c>. Keeps everything else in the file, takes a backup before
+/// writing, and refuses to write if it can't make sense of what's already there.
 /// </summary>
 internal sealed class HookInstaller
 {
+    private const string SinkExeName = "AgentMonitor.HookSink.exe";
+
     private static readonly string[] Events =
     {
         "UserPromptSubmit", "Stop", "Notification", "SessionEnd",
@@ -32,102 +45,103 @@ internal sealed class HookInstaller
 
     public bool CanInstall => SinkExePath is not null;
 
-    public bool IsInstalled()
+    public HookInstallState GetState()
     {
-        if (Command is null || !File.Exists(SettingsPath))
-            return false;
+        if (Command is null) return HookInstallState.NotInstalled;
+
         try
         {
-            var root = JsonNode.Parse(File.ReadAllText(SettingsPath)) as JsonObject;
-            var hooks = root?["hooks"] as JsonObject;
-            if (hooks is null)
-                return false;
-            return Events.Any(e => GroupsFor(hooks, e) is { } arr && ContainsCommand(arr, Command));
+            if (ReadSettings()["hooks"] is not JsonObject hooks) return HookInstallState.NotInstalled;
+
+            var ours = Events.Select(e => OurCommands(hooks[e] as JsonArray).ToList()).ToList();
+            if (ours.All(commands => commands.Count == 0)) return HookInstallState.NotInstalled;
+
+            return ours.All(commands => commands.Count == 1 && IsCurrent(commands[0]))
+                ? HookInstallState.Installed
+                : HookInstallState.NeedsReinstall;
         }
         catch
         {
-            return false;
+            return HookInstallState.NotInstalled;
         }
     }
 
+    /// <summary>
+    /// Adds our hook to each event, replacing any left by a copy of the app in another folder.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The sink is missing, or the settings file isn't in a form we can safely change.
+    /// </exception>
     public void Install()
     {
-        if (Command is null)
-            throw new InvalidOperationException("Hook sink executable not found.");
+        if (Command is null) throw new InvalidOperationException("Hook sink executable not found.");
 
         var root = ReadSettings();
-        var hooks = GetOrAddObject(root, "hooks");
+        var hooks = GetOrAdd(root, "hooks", new JsonObject());
 
         foreach (var evt in Events)
         {
-            var groups = hooks[evt] as JsonArray;
-            if (groups is null)
+            var groups = GetOrAdd(hooks, evt, new JsonArray());
+            RemoveOurs(groups);
+            groups.Add(new JsonObject
             {
-                groups = new JsonArray();
-                hooks[evt] = groups;
-            }
-
-            if (!ContainsCommand(groups, Command))
-            {
-                groups.Add(new JsonObject
+                ["hooks"] = new JsonArray
                 {
-                    ["hooks"] = new JsonArray
-                    {
-                        new JsonObject { ["type"] = "command", ["command"] = Command },
-                    },
-                });
-            }
+                    new JsonObject { ["type"] = "command", ["command"] = Command },
+                },
+            });
         }
 
         WriteSettings(root);
     }
 
+    /// <summary>Removes our hooks, whichever folder they point at, and nothing else.</summary>
+    /// <exception cref="InvalidOperationException">The settings file can't be read as JSON.</exception>
     public void Uninstall()
     {
-        if (Command is null || !File.Exists(SettingsPath))
-            return;
-
         var root = ReadSettings();
-        if (root["hooks"] is not JsonObject hooks)
-            return;
+        if (root["hooks"] is not JsonObject hooks) return;
 
+        bool changed = false;
         foreach (var evt in Events)
         {
-            if (hooks[evt] is not JsonArray groups)
-                continue;
+            if (hooks[evt] is not JsonArray groups || !RemoveOurs(groups)) continue;
 
-            for (int i = groups.Count - 1; i >= 0; i--)
-            {
-                if (groups[i] is JsonObject group
-                    && group["hooks"] is JsonArray inner
-                    && ContainsCommandInner(inner, Command))
-                {
-                    groups.RemoveAt(i);
-                }
-            }
-
-            if (groups.Count == 0)
-                hooks.Remove(evt);
+            changed = true;
+            if (groups.Count == 0) hooks.Remove(evt);
         }
 
-        if (hooks.Count == 0)
-            root.Remove("hooks");
+        if (!changed) return;
 
+        if (hooks.Count == 0) root.Remove("hooks");
         WriteSettings(root);
     }
 
+    /// <summary>
+    /// Reads the settings file. Only a missing or blank file counts as empty. Anything
+    /// else we can't read has to stop here, or writing would replace the user's settings.
+    /// </summary>
     private JsonObject ReadSettings()
     {
-        if (!File.Exists(SettingsPath))
-            return new JsonObject();
+        if (!File.Exists(SettingsPath)) return new JsonObject();
+
+        var text = File.ReadAllText(SettingsPath);
+        if (string.IsNullOrWhiteSpace(text)) return new JsonObject();
+
+        JsonNode? root;
         try
         {
-            return JsonNode.Parse(File.ReadAllText(SettingsPath)) as JsonObject ?? new JsonObject();
+            root = JsonNode.Parse(text);
         }
-        catch
+        catch (JsonException ex)
         {
-            return new JsonObject();
+            throw new InvalidOperationException(
+                $"{SettingsPath} isn't valid JSON, so it hasn't been changed.\n\n{ex.Message}", ex);
         }
+
+        return root as JsonObject
+            ?? throw new InvalidOperationException(
+                $"{SettingsPath} isn't a JSON object, so it hasn't been changed.");
     }
 
     private void WriteSettings(JsonObject root)
@@ -140,32 +154,84 @@ internal sealed class HookInstaller
         File.WriteAllText(SettingsPath, json);
     }
 
-    private static JsonArray? GroupsFor(JsonObject hooks, string evt) => hooks[evt] as JsonArray;
-
-    private static JsonObject GetOrAddObject(JsonObject parent, string name)
+    private T GetOrAdd<T>(JsonObject parent, string name, T empty) where T : JsonNode
     {
-        if (parent[name] is JsonObject existing)
-            return existing;
-        var created = new JsonObject();
-        parent[name] = created;
-        return created;
+        if (parent[name] is T existing) return existing;
+
+        if (parent[name] is not null)
+        {
+            throw new InvalidOperationException(
+                $"\"{name}\" in {SettingsPath} isn't in the expected format, so the file hasn't been changed.");
+        }
+
+        parent[name] = empty;
+        return empty;
     }
 
-    private static bool ContainsCommand(JsonArray groups, string command)
-        => groups.OfType<JsonObject>()
-            .Any(g => g["hooks"] is JsonArray inner && ContainsCommandInner(inner, command));
+    /// <summary>Takes our commands out of an event's groups, dropping any group that leaves empty.</summary>
+    /// <param name="groups">The event's hook groups</param>
+    /// <returns>True if anything was removed</returns>
+    private static bool RemoveOurs(JsonArray groups)
+    {
+        bool removed = false;
+        for (int i = groups.Count - 1; i >= 0; i--)
+        {
+            if ((groups[i] as JsonObject)?["hooks"] is not JsonArray inner) continue;
 
-    private static bool ContainsCommandInner(JsonArray inner, string command)
-        => inner.OfType<JsonObject>()
-            .Any(h => h["command"]?.GetValue<string>() == command);
+            int before = inner.Count;
+            for (int j = inner.Count - 1; j >= 0; j--)
+            {
+                if (OurCommand(inner[j]) is not null) inner.RemoveAt(j);
+            }
+
+            if (inner.Count == before) continue;
+
+            removed = true;
+            if (inner.Count == 0) groups.RemoveAt(i);
+        }
+
+        return removed;
+    }
+
+    private static IEnumerable<string> OurCommands(JsonArray? groups)
+        => (groups ?? new JsonArray())
+            .OfType<JsonObject>()
+            .SelectMany(g => g["hooks"] as JsonArray ?? new JsonArray())
+            .Select(OurCommand)
+            .OfType<string>();
+
+    /// <summary>
+    /// Recognises a command we installed, from any folder. It has to be exactly what we
+    /// write, a quoted full path to the sink, so a user's own script that calls the sink
+    /// is left alone.
+    /// </summary>
+    /// <param name="hook">An entry from a group's hook list</param>
+    /// <returns>The command, or null if it isn't ours</returns>
+    private static string? OurCommand(JsonNode? hook)
+    {
+        if ((hook as JsonObject)?["command"] is not JsonValue value
+            || !value.TryGetValue<string>(out var command)
+            || command.Length < 2 || command[0] != '"' || command[^1] != '"')
+        {
+            return null;
+        }
+
+        var path = command[1..^1];
+        return !path.Contains('"')
+            && Path.IsPathFullyQualified(path)
+            && Path.GetFileName(path).Equals(SinkExeName, StringComparison.OrdinalIgnoreCase)
+                ? command
+                : null;
+    }
+
+    private bool IsCurrent(string command) => command.Equals(Command, StringComparison.OrdinalIgnoreCase);
 
     private static string? ResolveSinkExe()
     {
-        const string exeName = "AgentMonitor.HookSink.exe";
         var candidates = new[]
         {
             // 1. Next to the tray exe (post-build copy / published layout).
-            Path.Combine(AppContext.BaseDirectory, exeName),
+            Path.Combine(AppContext.BaseDirectory, SinkExeName),
             // 2. Sibling project build output (running from a dev tree).
             Path.GetFullPath(Path.Combine(
                 AppContext.BaseDirectory,
@@ -176,7 +242,7 @@ internal sealed class HookInstaller
 #else
                 "Release",
 #endif
-                "net10.0", exeName)),
+                "net10.0", SinkExeName)),
         };
 
         return candidates.FirstOrDefault(File.Exists);

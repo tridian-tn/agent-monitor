@@ -201,28 +201,25 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return menu;
         }
 
-        bool installed = SafeIsInstalled();
-        menu.DropDownItems.Add(new ToolStripMenuItem(installed ? "Status: installed" : "Status: not installed")
+        var state = _hooks.GetState();
+        var status = state switch
         {
-            Enabled = false,
-        });
+            HookInstallState.Installed => "Status: installed",
+            HookInstallState.NeedsReinstall => "Status: needs reinstalling",
+            _ => "Status: not installed",
+        };
+        menu.DropDownItems.Add(new ToolStripMenuItem(status) { Enabled = false });
         menu.DropDownItems.Add(new ToolStripSeparator());
 
-        var install = new ToolStripMenuItem("Install hooks") { Enabled = !installed };
+        var install = new ToolStripMenuItem("Install hooks") { Enabled = state != HookInstallState.Installed };
         install.Click += (_, _) => ToggleHooks(install: true);
         menu.DropDownItems.Add(install);
 
-        var remove = new ToolStripMenuItem("Remove hooks") { Enabled = installed };
+        var remove = new ToolStripMenuItem("Remove hooks") { Enabled = state != HookInstallState.NotInstalled };
         remove.Click += (_, _) => ToggleHooks(install: false);
         menu.DropDownItems.Add(remove);
 
         return menu;
-    }
-
-    private bool SafeIsInstalled()
-    {
-        try { return _hooks.IsInstalled(); }
-        catch { return false; }
     }
 
     private void ToggleHooks(bool install)
