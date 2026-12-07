@@ -65,9 +65,20 @@ internal sealed class RolloutScanner
     {
         try
         {
-            string? first = File.ReadLines(path).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
-            if (first is null)
-                return null;
+            // Codex keeps the file open while the session is running, so reading it has to
+            // allow for another program writing to it.
+            using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+
+            string? first;
+            do
+            {
+                first = reader.ReadLine();
+            }
+            while (first is not null && string.IsNullOrWhiteSpace(first));
+
+            if (first is null) return null;
 
             using var doc = JsonDocument.Parse(first);
             var root = doc.RootElement;

@@ -151,6 +151,17 @@ public class CodexScannerTests : IDisposable
         => Assert.Equal(expected, CodexProvider.OpenUriFor(new RolloutMeta("x", id, null, source)));
 
     [Fact]
+    public void Rollout_is_found_while_codex_has_it_open_for_writing()
+    {
+        var path = WriteRollout("rollout-open.jsonl", DateTime.UtcNow);
+        using var codex = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+        var recent = new RolloutScanner(new CodexPaths(_root)).RecentSessions(TimeSpan.FromMinutes(15), DateTimeOffset.UtcNow);
+
+        Assert.Equal(Sid, Assert.Single(recent).SessionId);
+    }
+
+    [Fact]
     public void Only_rollouts_within_the_recency_window_are_returned()
     {
         var now = new DateTimeOffset(2026, 6, 26, 18, 0, 0, TimeSpan.Zero);
