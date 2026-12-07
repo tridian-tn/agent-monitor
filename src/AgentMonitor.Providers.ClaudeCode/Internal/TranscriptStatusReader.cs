@@ -62,39 +62,53 @@ internal sealed class TranscriptStatusReader
         return (SessionStatus.Working, null, lastWrite);
     }
 
+    /// <summary>Reads when the most recent assistant record was written.</summary>
+    /// <param name="path">The transcript to read</param>
+    /// <returns>The record's own timestamp, or null if there's no dated assistant record</returns>
+    public DateTimeOffset? ReadLastAssistantTime(string path) => ReadLastAssistant(path).Timestamp;
+
+    /// <summary>
+    /// Finds the last assistant record, starting with the end of the file and reading
+    /// further back if it isn't there, because a single record can be larger than the tail.
+    /// </summary>
     private static (string? StopReason, DateTimeOffset? Timestamp) ReadLastAssistant(string path)
     {
         try
         {
             using var fs = new FileStream(
                 path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            long start = Math.Max(0, fs.Length - TailBytes);
-            fs.Seek(start, SeekOrigin.Begin);
-            using var reader = new StreamReader(fs, Encoding.UTF8);
+            long length = fs.Length;
 
-            string? lastStop = null;
-            DateTimeOffset? lastTime = null;
-            string? line;
-            while ((line = reader.ReadLine()) is not null)
+            for (long window = TailBytes; ; window *= 4)
             {
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-
-                var parsed = ParseAssistant(line);
-                if (parsed.IsAssistant)
-                {
-                    // Remember the most recent assistant turn.
-                    lastStop = parsed.StopReason;
-                    lastTime = parsed.Timestamp;
-                }
+                long start = Math.Max(0, length - window);
+                var (found, stopReason, timestamp) = ScanFrom(fs, start);
+                if (found || start == 0) return (stopReason, timestamp);
             }
-
-            return (lastStop, lastTime);
         }
         catch
         {
             return (null, null);
         }
+    }
+
+    private static (bool Found, string? StopReason, DateTimeOffset? Timestamp) ScanFrom(
+        FileStream fs, long start)
+    {
+        fs.Seek(start, SeekOrigin.Begin);
+        using var reader = new StreamReader(fs, Encoding.UTF8, leaveOpen: true);
+
+        (bool IsAssistant, string? StopReason, DateTimeOffset? Timestamp) last = (false, null, null);
+        string? line;
+        while ((line = reader.ReadLine()) is not null)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            var parsed = ParseAssistant(line);
+            if (parsed.IsAssistant) last = parsed;
+        }
+
+        return last;
     }
 
     private static (bool IsAssistant, string? StopReason, DateTimeOffset? Timestamp) ParseAssistant(string line)

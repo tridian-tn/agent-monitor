@@ -42,13 +42,14 @@ one of these happens:
 
 ### Precise mode (Claude Code only)
 
-By default, the app works out what Claude Code is doing from the files it writes. A
-session that goes quiet for 30 seconds is assumed to be waiting for you, so a long
-build can turn the icon green by mistake.
+Recent versions of Claude Code record each session's status, including when it's waiting
+for permission, and the app reads that directly. You don't need precise mode with them.
 
-Precise mode fixes this by having Claude Code report its status directly, including
-when it's waiting for permission. It's optional. To turn it on, right-click the icon
-and choose **Precise mode (hooks) > Install hooks**.
+With older versions, the app works out the status from the transcript. A session that
+goes quiet for 30 seconds is assumed to be waiting for you, so a long build can turn the
+icon green by mistake. Precise mode fixes this by having Claude Code report its status
+through hooks. To turn it on, right-click the icon and choose
+**Precise mode (hooks) > Install hooks**.
 
 This adds four hooks to your Claude Code `settings.json` and saves the previous
 version as `settings.json.bak`. Running sessions pick up the change on their next
@@ -126,6 +127,26 @@ The formats described here are from Claude Code 2.1.x.
   PID still belongs to a `claude` process, which filters out stale files and reused PIDs.
 - `projects/<slug>/<sessionId>.jsonl` is the session transcript, used to work out status.
 
+### From the registry
+
+Recent versions of Claude Code keep a `status` in the registry file. When it's there,
+it's used whether or not hooks are installed:
+
+| `status` | Result |
+|---|---|
+| `busy` | Working |
+| `waiting` | Awaiting you, with the reason from `waitingFor` |
+| `idle` | Awaiting you (finished), or idle if the session hasn't had a turn yet |
+| `shell` | As `idle`, but a background command is still running |
+
+Finished sessions are dated by their last assistant record rather than by
+`statusUpdatedAt`, so reopening an old session doesn't turn the icon green.
+
+The registry also provides the session's name, which is used as its title unless Claude
+Code generated it. Otherwise the title is the working directory's name.
+
+The next two sections only apply to sessions with no `status`, or one we don't recognise.
+
 ### Without hooks
 
 Status comes from the transcript's last assistant record and last write time, checked
@@ -156,15 +177,15 @@ per session to `agent-monitor/status/` under the Claude config directory.
 
 There are no per-tool hooks, so the overhead stays low.
 
-If the transcript is written more than 2 seconds after a `Stop` or `Notification`, the
-session has resumed, for example because you approved a tool, and it's reported as
+If the transcript has an assistant record from more than 2 seconds after a `Stop` or
+`Notification`, the session has resumed, for example because you approved a tool, and it's reported as
 working. Sessions with no status file use the transcript rules above.
 
 A registry record can also carry an explicit `tempo` (`active`, `idle` or `blocked`),
-as daemon-backed sessions do. This takes priority over hooks and the transcript.
+as daemon-backed sessions do. This takes priority over everything else.
 
-`HookStatusInterpreter` and `HeuristicStatusInterpreter` implement this logic behind
-`ISessionStatusInterpreter`.
+`RegistryStatusInterpreter`, `HookStatusInterpreter` and `HeuristicStatusInterpreter`
+implement this logic behind `ISessionStatusInterpreter`.
 
 ## Codex status
 

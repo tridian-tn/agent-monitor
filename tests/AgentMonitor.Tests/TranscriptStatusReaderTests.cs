@@ -44,6 +44,22 @@ public class TranscriptStatusReaderTests : IDisposable
         Assert.Equal("finished", detail);
     }
 
+    [Theory]
+    [InlineData(100_000)]
+    [InlineData(600_000)]
+    public void Finds_the_last_assistant_record_when_it_is_larger_than_the_tail(int textLength)
+    {
+        var finished = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var text = new string('x', textLength);
+        var path = Write(
+            $"{{\"type\":\"assistant\",\"timestamp\":\"{finished.AddHours(-1):o}\",\"message\":{{\"stop_reason\":\"tool_use\"}}}}\n"
+            + $"{{\"type\":\"assistant\",\"timestamp\":\"{finished:o}\",\"message\":{{\"text\":\"{text}\",\"stop_reason\":\"end_turn\"}}}}\n",
+            DateTime.UtcNow);
+
+        Assert.Equal(finished, _reader.ReadLastAssistantTime(path));
+        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window, Idle).Status);
+    }
+
     [Fact]
     public void EndTurn_dates_finished_by_assistant_timestamp_not_file_mtime()
     {

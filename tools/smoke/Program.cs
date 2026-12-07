@@ -62,7 +62,9 @@ Directory.CreateDirectory(Path.Combine(root, "sessions"));
 Directory.CreateDirectory(Path.Combine(root, "projects", slug));
 Directory.CreateDirectory(Path.Combine(root, "agent-monitor", "status"));
 
-File.WriteAllText(Path.Combine(root, "sessions", $"{pid}.json"), rec.GetRawText());
+// Leave out the registry's own status, which would otherwise win over the hook markers.
+File.WriteAllText(Path.Combine(root, "sessions", $"{pid}.json"),
+    JsonSerializer.Serialize(new { pid, sessionId = sid, cwd, kind = "interactive" }));
 string transcript = Path.Combine(root, "projects", slug, sid + ".jsonl");
 File.WriteAllText(transcript, "{\"type\":\"assistant\",\"message\":{\"stop_reason\":\"tool_use\"}}\n");
 
@@ -108,9 +110,10 @@ SetTranscript(oldTime);
 WriteMarker("Notification", "needs permission", DateTime.UtcNow);
 Check("Notification -> awaiting", StatusNow(), SessionStatus.AwaitingInput);
 
-// 5. Stop marker but transcript written AFTER it -> resumed -> Working.
+// 5. Stop marker but an assistant record from AFTER it -> resumed -> Working.
 WriteMarker("Stop", null, DateTimeOffset.UtcNow.AddSeconds(-30));
-SetTranscript(DateTime.UtcNow);
+File.WriteAllText(transcript,
+    $"{{\"type\":\"assistant\",\"timestamp\":\"{DateTimeOffset.UtcNow:o}\",\"message\":{{\"stop_reason\":\"tool_use\"}}}}\n");
 Check("Stop then activity -> working (resumed)", StatusNow(), SessionStatus.Working);
 
 try { Directory.Delete(root, recursive: true); } catch { }
