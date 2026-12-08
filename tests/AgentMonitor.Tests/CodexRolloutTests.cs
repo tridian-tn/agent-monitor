@@ -210,11 +210,11 @@ public class CodexRolloutTests : IDisposable
     private const string PermissionsScript =
         """const result = await tools.request_permissions({permissions:{file_system:{write:["D:\\AgentMonitor"]}},reason:"You requested a write-access permission check."}); text(result);""";
 
-    private static string ScriptCall(string id, string input)
+    private static string ScriptCall(string id, string input, string name = "exec")
         => JsonSerializer.Serialize(new
         {
             type = "response_item",
-            payload = new { type = "custom_tool_call", call_id = id, name = "exec", input },
+            payload = new { type = "custom_tool_call", call_id = id, name, input },
         });
 
     private static string FunctionCall(string id, string name, string arguments)
@@ -292,12 +292,53 @@ public class CodexRolloutTests : IDisposable
     [Theory]
     [InlineData("""text(await tools.exec_command({cmd:"rg require_escalated"}));""")]
     [InlineData("""text(await tools.exec_command({cmd:"rg request_permissions"}));""")]
-    public void Command_that_only_mentions_approvals_reads_as_working(string input)
+    [InlineData("""text(await tools.exec_command({cmd:"Start-Sleep 10; Write-Output 'tools.request_permissions('"}));""")]
+    [InlineData("""text(await tools.exec_command({cmd:"echo \"tools.request_permissions({})\""}));""")]
+    [InlineData("""text(await tools.exec_command({cmd:'echo {sandbox_permissions:"require_escalated"}'}));""")]
+    [InlineData("""text(await tools.apply_patch(`+ {sandbox_permissions:"require_escalated"}`));""")]
+    [InlineData("// tools.request_permissions({})\ntext(await tools.exec_command({cmd:\"dir\"}));")]
+    [InlineData("/* sandbox_permissions:\"require_escalated\"\n*/ text(await tools.exec_command({cmd:\"dir\"}));")]
+    public void Script_that_only_mentions_approvals_reads_as_working(string input)
     {
         var path = WriteFrom(
             DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), ScriptCall("a", input));
 
         Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Theory]
+    [InlineData("""{"cmd":"echo 'tools.request_permissions('"}""")]
+    [InlineData("""{"cmd":"echo sandbox_permissions:'require_escalated'"}""")]
+    [InlineData("""{"cmd":"dir","sandbox_permissions":"use_default"}""")]
+    [InlineData("tools.request_permissions(")]
+    public void Direct_call_that_only_mentions_approvals_reads_as_working(string arguments)
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), FunctionCall("a", "exec_command", arguments));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Fact]
+    public void Patch_that_contains_an_approval_script_reads_as_working()
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20),
+            Event("task_started"), ScriptCall("a", "+" + EscalatedScript + "\n+" + PermissionsScript, "apply_patch"));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Theory]
+    [InlineData("""text(await tools.exec_command({"cmd":"echo 'it\\'s // \"here\"'","sandbox_permissions": "require_escalated"}));""")]
+    [InlineData("// Ask first, it's needed\ntext(await tools.exec_command({cmd:`dir`, sandbox_permissions: 'require_escalated'}));")]
+    [InlineData("const url = \"https://example.com\"; await tools.request_permissions ({});")]
+    public void Approval_is_found_after_strings_and_comments(string input)
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), ScriptCall("a", input));
+
+        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
     }
 
     [Theory]

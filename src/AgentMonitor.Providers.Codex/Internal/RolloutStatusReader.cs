@@ -297,18 +297,50 @@ internal sealed partial class RolloutStatusReader
     /// <returns>True if it asks for more access</returns>
     private static bool NeedsApproval(JsonElement call)
     {
-        if (GetString(call, "name") == "request_permissions") return true;
+        var name = GetString(call, "name");
+        if (name == "request_permissions") return true;
 
-        var input = GetString(call, "input") ?? GetString(call, "arguments");
-        return input is not null && (PermissionsCall().IsMatch(input) || EscalatedCommand().IsMatch(input));
+        if (GetString(call, "arguments") is string arguments) return IsEscalated(arguments);
+
+        return name == "exec"
+            && GetString(call, "input") is string script
+            && ScriptParts().Matches(script).Any(m => m.Groups["approval"].Success);
     }
 
-    [GeneratedRegex(@"\btools\.request_permissions\s*\(")]
-    private static partial Regex PermissionsCall();
+    private static bool IsEscalated(string arguments)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(arguments);
+            return GetString(doc.RootElement, "sandbox_permissions") == "require_escalated";
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
-    // Matches the setting rather than just its value, which could be in the command itself.
-    [GeneratedRegex(@"\bsandbox_permissions[""']?\s*:\s*[""']require_escalated[""']")]
-    private static partial Regex EscalatedCommand();
+    /// <summary>
+    /// Finds the parts of a script that ask for approval. It also matches whole strings and
+    /// comments, so that the search skips over anything inside them, such as a command or patch
+    /// that mentions approvals.
+    /// </summary>
+    [GeneratedRegex(
+        """
+        (?<approval>
+            \btools\.request_permissions\s*\(
+            | (?: \bsandbox_permissions | "sandbox_permissions" | 'sandbox_permissions' )
+              \s*:\s*
+              (?: "require_escalated" | 'require_escalated' | `require_escalated` )
+        )
+        | "(?: \\. | [^"\\] )*"
+        | '(?: \\. | [^'\\] )*'
+        | `(?: \\. | [^`\\] )*`
+        | //[^\n]*
+        | /\*.*?\*/
+        """,
+        RegexOptions.IgnorePatternWhitespace | RegexOptions.Singleline)]
+    private static partial Regex ScriptParts();
 
     private static DateTimeOffset? GetTime(JsonElement record)
         => DateTimeOffset.TryParse(
