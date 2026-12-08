@@ -7,7 +7,16 @@ on:
 
 jobs:
   build-test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+          - rid: win-arm64
+            os: windows-11-arm
+    name: build-test (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,3 +34,14 @@ jobs:
 
       - name: Test
         run: dotnet test -c Release --no-build --verbosity normal
+
+      - name: Publish
+        shell: bash
+        run: |
+          for proj in src/AgentMonitor.Tray src/AgentMonitor.HookSink; do
+            dotnet publish "$proj" -c Release -r ${{ matrix.rid }} --self-contained false -o dist
+          done
+
+      - name: Check the published app runs
+        shell: pwsh
+        run: ./tools/check-publish.ps1 -Path dist -Rid ${{ matrix.rid }}

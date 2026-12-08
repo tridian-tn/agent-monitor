@@ -17,8 +17,10 @@ You need 64-bit Windows and the
 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). If
 the runtime is missing, `AgentMonitor.exe` prompts you with a download link.
 
-1. Download the latest `AgentMonitor-<version>-win-x64.zip` from
-   [Releases](../../releases).
+1. Download the latest zip from [Releases](../../releases). Most PCs need
+   `AgentMonitor-<version>-win-x64.zip`. If yours has an ARM processor, such as a
+   Snapdragon, get `AgentMonitor-<version>-win-arm64.zip` and the Arm64 version of the
+   runtime.
 2. Unzip it somewhere permanent, such as `C:\Tools\AgentMonitor`, and keep the files
    together.
 3. Run `AgentMonitor.exe`. The icon appears in the system tray. If you can't see it,
@@ -302,12 +304,17 @@ number from the git tag.
 
 ## CI and releases
 
-CI (`.github/workflows/ci.yml`) builds and tests on `windows-latest` for every pull
+CI (`.github/workflows/ci.yml`) builds and tests on x64 and ARM64 Windows for every pull
 request and every push to `main`.
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. It runs the tests, publishes
-framework-dependent `win-x64` builds of the tray app and hook sink, zips them, and
-creates a GitHub release.
+It also publishes the app and runs `tools/check-publish.ps1`, which checks that the files
+are for the right processor, that the hook sink writes a status file, and that the tray app
+starts and keeps running. Nothing checks the icon, notifications or opening windows, so
+those need trying by hand.
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It does the same checks on
+framework-dependent `win-x64` and `win-arm64` builds of the tray app and hook sink, and
+zips each one. If both pass, it creates a GitHub release with the two zips.
 
 ```sh
 git tag v0.2.0

@@ -5,11 +5,19 @@ on:
     tags: [ 'v*' ]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    runs-on: windows-latest
+  build:
+    strategy:
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+          - rid: win-arm64
+            os: windows-11-arm
+    name: build (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,22 +35,44 @@ jobs:
       - name: Test
         run: dotnet test -c Release
 
-      - name: Publish tray + hook sink (framework-dependent, win-x64)
+      - name: Publish tray + hook sink (framework-dependent)
         shell: bash
         run: |
           VER='${{ steps.ver.outputs.version }}'
           for proj in src/AgentMonitor.Tray src/AgentMonitor.HookSink; do
-            dotnet publish "$proj" -c Release -r win-x64 --self-contained false \
+            dotnet publish "$proj" -c Release -r ${{ matrix.rid }} --self-contained false \
               -p:Version="$VER" \
               -o dist
           done
 
+      - name: Check the published app runs
+        shell: pwsh
+        run: ./tools/check-publish.ps1 -Path dist -Rid ${{ matrix.rid }}
+
       - name: Package
         shell: pwsh
-        run: Compress-Archive -Path dist/* -DestinationPath "AgentMonitor-${{ steps.ver.outputs.version }}-win-x64.zip"
+        run: Compress-Archive -Path dist/* -DestinationPath "AgentMonitor-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.rid }}
+          path: AgentMonitor-*.zip
+          if-no-files-found: error
+
+  # Waits for both builds, so a release never has only one of them.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: AgentMonitor-*.zip
+          fail_on_unmatched_files: true
           generate_release_notes: true
