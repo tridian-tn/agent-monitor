@@ -9,7 +9,7 @@ namespace AgentMonitor.Providers.Codex;
 /// database when present, else by scanning the rollout files. Codex has no per-session
 /// PID registry, so "live" is approximated by recency while a Codex process is running.
 /// Status comes from the rollout's turn-lifecycle events (<c>task_started</c> /
-/// <c>task_complete</c> / approval requests).
+/// <c>task_complete</c>) and from tool calls that are waiting for approval.
 ///
 /// Desktop threads with no local rollout file (e.g. cloud threads) are out of scope.
 /// </summary>

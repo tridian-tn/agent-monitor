@@ -71,8 +71,16 @@ turn. **Remove hooks**, in the same menu, takes them out again.
 If `settings.json` isn't valid JSON, the app shows an error and leaves the file alone.
 
 Codex doesn't need this, because its logs already record when turns start and finish.
-They don't record approval requests, though, so a Codex session waiting for approval
-shows as working.
+
+### Codex approvals
+
+The icon turns green about three seconds after Codex asks you to approve a command or give
+it more access. There are a few limits:
+
+- After you approve a command, the session can still show as waiting until the command first
+  reports back. That took about 10 seconds when we tried it.
+- A command you've already allowed can show as waiting while it runs.
+- Other requests, such as for MCP tools or network access, might still show as working.
 
 ### Menu options
 
@@ -229,7 +237,7 @@ Codex's files are read from `~/.codex`, or from `CODEX_HOME` if it's set.
 Status comes from the rollout logs at `sessions/YYYY/MM/DD/rollout-*.jsonl`, which
 record turn events explicitly. Only the last turn-lifecycle event counts: `task_started`,
 `task_complete`, `turn_aborted` or an approval request. Other events, such as
-`token_count`, are ignored.
+`token_count`, are ignored. During a turn, tool calls that need your approval count too.
 
 | Condition | Status |
 |---|---|
@@ -237,11 +245,18 @@ record turn events explicitly. Only the last turn-lifecycle event counts: `task_
 | The last turn-lifecycle event is `turn_aborted`, because it hit its budget limit | Awaiting you |
 | The last turn-lifecycle event is `turn_aborted`, for any other reason | Idle (interrupted) |
 | The last turn-lifecycle event is an approval request | Awaiting you (needs approval) |
+| A tool call that needs your approval was made at least 3 seconds ago and has no result | Awaiting you (needs approval) |
 | The last turn-lifecycle event is `task_started`, or there's a record from the last 6 seconds | Working |
 | Anything else | Unknown |
 
-Current versions of Codex leave approval requests out of the log, so that rule only
-applies if a version writes them.
+Current versions of Codex leave approval requests out of the log, so the approval event rule
+only applies if a version writes them. Instead, we look for calls to `request_permissions`,
+and commands with `sandbox_permissions` set to `require_escalated`. A call is answered when
+there's an output record with the same `call_id`. Calls are ignored if the turn's
+`approvals_reviewer` isn't `user`, because Codex is reviewing them itself.
+
+A `PermissionRequest` hook wouldn't do better. It doesn't run for `request_permissions`,
+which the desktop app uses, and no hook runs at the moment you approve a command.
 
 Times come from the log's own records, because the file's write time can be much earlier
 than the end of the turn.
