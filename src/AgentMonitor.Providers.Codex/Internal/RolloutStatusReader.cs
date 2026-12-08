@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AgentMonitor.Core.Diagnostics;
 using AgentMonitor.Core.Sessions;
 
@@ -14,14 +16,19 @@ namespace AgentMonitor.Providers.Codex.Internal;
 ///   <item><c>task_complete</c> — the turn finished → awaiting you.</item>
 ///   <item><c>turn_aborted</c> — you stopped it → idle, or it hit its budget → awaiting you.</item>
 ///   <item>an <c>*approval*</c> request — Codex is blocked on you → awaiting you.</item>
+///   <item>a tool call that needs your approval and has no result yet → awaiting you.</item>
 ///   <item><c>task_started</c> (no completion yet) or recent writes → working.</item>
 /// </list>
-/// Current versions of Codex don't log approval requests, so a turn that's blocked on
-/// one reads as working.
+/// Current versions of Codex don't log approval requests themselves, only the tool calls
+/// that lead to them. Nothing is logged when you approve one either, so it reads as awaiting
+/// you until the call has a result.
 /// </summary>
-internal sealed class RolloutStatusReader
+internal sealed partial class RolloutStatusReader
 {
     private const int TailBytes = 64 * 1024;
+
+    // Long enough to leave out calls that are refused, or were already allowed and are quick.
+    private static readonly TimeSpan ApprovalDelay = TimeSpan.FromSeconds(3);
 
     // Where each log had been read to, so that only what's been added has to be read.
     private readonly Dictionary<string, LastRead> _lastReads = new();
@@ -29,9 +36,22 @@ internal sealed class RolloutStatusReader
     /// <summary>What's known about a log so far.</summary>
     /// <param name="Length">The log's length when it was read</param>
     /// <param name="NextStart">The start of the first line that wasn't complete</param>
+    /// <param name="State">What its records said</param>
+    private sealed record LastRead(long Length, long NextStart, LogState State);
+
+    /// <summary>What a log's records say about the session.</summary>
     /// <param name="Event">The last turn-lifecycle event</param>
     /// <param name="LastRecord">The time of the last record</param>
-    private sealed record LastRead(long Length, long NextStart, LifecycleEvent? Event, DateTimeOffset? LastRecord);
+    /// <param name="Reviewer">Who approves requests in this turn, or null if it doesn't say</param>
+    /// <param name="Approvals">When each unanswered call that needs approval was made, by call ID</param>
+    private sealed record LogState(
+        LifecycleEvent? Event,
+        DateTimeOffset? LastRecord,
+        string? Reviewer,
+        ImmutableDictionary<string, DateTimeOffset> Approvals)
+    {
+        public static readonly LogState Empty = new(null, null, null, ImmutableDictionary<string, DateTimeOffset>.Empty);
+    }
 
     private sealed record LifecycleEvent(string Type, string? AbortReason, DateTimeOffset? Time);
 
@@ -42,7 +62,8 @@ internal sealed class RolloutStatusReader
     /// <param name="path">The rollout to read</param>
     /// <param name="workingWindow">How recent the last write has to be to count as working</param>
     /// <returns>
-    /// The status, with the time the turn ended or, if it hasn't, of the latest record
+    /// The status, with the time the turn ended or approval was needed. Otherwise, it's the
+    /// time of the latest record
     /// </returns>
     public (SessionStatus Status, string? Detail, DateTimeOffset? LastActivity) Read(
         string path, TimeSpan workingWindow)
@@ -57,7 +78,8 @@ internal sealed class RolloutStatusReader
             return (SessionStatus.Unknown, null, null);
         }
 
-        var (lastEvent, lastRecord) = ReadEnd(path);
+        var state = ReadEnd(path);
+        var lastEvent = state.Event;
         var eventTime = lastEvent?.Time ?? lastWrite;
 
         if (lastEvent?.Type == "task_complete") return (SessionStatus.AwaitingInput, "finished", eventTime);
@@ -75,7 +97,13 @@ internal sealed class RolloutStatusReader
             return (SessionStatus.AwaitingInput, "needs approval", eventTime);
         }
 
-        var lastActivity = lastRecord ?? lastWrite;
+        if (state.Approvals.Count > 0 && state.Reviewer is null or "user")
+        {
+            var asked = state.Approvals.Values.Min();
+            if (DateTimeOffset.UtcNow - asked >= ApprovalDelay) return (SessionStatus.AwaitingInput, "needs approval", asked);
+        }
+
+        var lastActivity = state.LastRecord ?? lastWrite;
         bool recentlyActive = DateTimeOffset.UtcNow - lastActivity <= workingWindow;
         return recentlyActive || lastEvent?.Type == "task_started"
             ? (SessionStatus.Working, null, lastActivity)
@@ -83,12 +111,12 @@ internal sealed class RolloutStatusReader
     }
 
     /// <summary>
-    /// Finds the last turn-lifecycle <c>event_msg</c> and the time of the last record. If the
-    /// file can't be read, the last answer is used again.
+    /// Reads whatever's been added to a log. If the file can't be read, the last answer is
+    /// used again.
     /// </summary>
     /// <param name="path">The rollout to read</param>
-    /// <returns>The event and the time of the last record, each null if not found</returns>
-    private (LifecycleEvent? Event, DateTimeOffset? LastRecord) ReadEnd(string path)
+    /// <returns>What the log says, which is empty if it's never been read</returns>
+    private LogState ReadEnd(string path)
     {
         var last = _lastReads.GetValueOrDefault(path);
         try
@@ -105,23 +133,23 @@ internal sealed class RolloutStatusReader
 
                 // Found first, so that anything added during the scan is read again next time.
                 long nextStart = FindLastLineStart(fs, length);
-                var (lastEvent, lastRecord) = last is null ? FindFromEnd(fs, length) : ScanFrom(fs, last.NextStart);
-                last = new LastRead(length, nextStart, lastEvent ?? last?.Event, lastRecord ?? last?.LastRecord);
+                var state = last is null ? FindFromEnd(fs, length) : ScanFrom(fs, last.NextStart, last.State);
+                last = new LastRead(length, nextStart, state);
                 _lastReads[path] = last;
 
                 // Normal for a new session, but a long one should have started a turn by now.
-                if (last.Event is null && length > TailBytes)
+                if (state.Event is null && length > TailBytes)
                 {
                     Problems.Report("codex/no-turns", $"No turn events found in {path}");
                 }
             }
 
-            return (last.Event, last.LastRecord);
+            return last.State;
         }
         catch (Exception ex)
         {
             Problems.Report("codex/rollout-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
-            return (last?.Event, last?.LastRecord);
+            return last?.State ?? LogState.Empty;
         }
     }
 
@@ -130,12 +158,12 @@ internal sealed class RolloutStatusReader
     /// there's no event there. A turn only logs its start and end, so a long one can push its
     /// <c>task_started</c> well outside the tail.
     /// </summary>
-    private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) FindFromEnd(FileStream fs, long length)
+    private static LogState FindFromEnd(FileStream fs, long length)
     {
         for (long window = TailBytes; ; window *= 4)
         {
             long start = Math.Max(0, length - window);
-            var found = ScanFrom(fs, start);
+            var found = ScanFrom(fs, start, LogState.Empty);
             if (found.Event is not null || start == 0) return found;
         }
     }
@@ -159,23 +187,27 @@ internal sealed class RolloutStatusReader
         return 0;
     }
 
-    private static (LifecycleEvent? Event, DateTimeOffset? LastRecord) ScanFrom(FileStream fs, long start)
+    /// <summary>Reads from a position to the end of the log.</summary>
+    /// <param name="fs">The log</param>
+    /// <param name="start">Where to start</param>
+    /// <param name="state">What the log said before that</param>
+    /// <returns>What the log says now</returns>
+    private static LogState ScanFrom(FileStream fs, long start, LogState state)
     {
         fs.Seek(start, SeekOrigin.Begin);
         using var reader = new StreamReader(fs, Encoding.UTF8, leaveOpen: true);
 
-        LifecycleEvent? lastEvent = null;
         string? line, lastLine = null, previousLine = null;
         while ((line = reader.ReadLine()) is not null)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
 
-            lastEvent = ParseLifecycle(line) ?? lastEvent;
+            state = Apply(line, state);
             (previousLine, lastLine) = (lastLine, line);
         }
 
         // The last line might only be half written.
-        return (lastEvent, ParseTime(lastLine) ?? ParseTime(previousLine));
+        return state with { LastRecord = ParseTime(lastLine) ?? ParseTime(previousLine) ?? state.LastRecord };
     }
 
     private static DateTimeOffset? ParseTime(string? line)
@@ -193,32 +225,90 @@ internal sealed class RolloutStatusReader
         }
     }
 
-    private static LifecycleEvent? ParseLifecycle(string line)
+    private static LogState Apply(string line, LogState state)
     {
         // Most of a long turn is messages and tool output, which aren't worth parsing.
-        if (!line.Contains("\"event_msg\"", StringComparison.Ordinal)) return null;
+        bool worthParsing = line.Contains("\"event_msg\"", StringComparison.Ordinal)
+            || line.Contains("\"turn_context\"", StringComparison.Ordinal)
+            || line.Contains("request_permissions", StringComparison.Ordinal)
+            || line.Contains("require_escalated", StringComparison.Ordinal)
+            || (state.Approvals.Count > 0 && line.Contains("_call_output\"", StringComparison.Ordinal));
+        if (!worthParsing) return state;
 
         try
         {
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
-            if (GetString(root, "type") != "event_msg") return null;
-            if (!root.TryGetProperty("payload", out var payload)) return null;
+            if (!root.TryGetProperty("payload", out var payload)) return state;
 
-            var type = GetString(payload, "type");
-            if (type is null) return null;
-
-            bool isLifecycle = type is "task_started" or "task_complete" or "turn_aborted"
-                || type.Contains("approval", StringComparison.OrdinalIgnoreCase);
-
-            return isLifecycle ? new LifecycleEvent(type, GetString(payload, "reason"), GetTime(root)) : null;
+            return GetString(root, "type") switch
+            {
+                "event_msg" => ApplyEvent(payload, GetTime(root), state),
+                "turn_context" => state with { Reviewer = GetString(payload, "approvals_reviewer") },
+                "response_item" => ApplyToolCall(payload, GetTime(root), state),
+                _ => state,
+            };
         }
         catch
         {
             // A partial first line, because we started partway through the file.
-            return null;
+            return state;
         }
     }
+
+    private static LogState ApplyEvent(JsonElement payload, DateTimeOffset? time, LogState state)
+    {
+        var type = GetString(payload, "type");
+        if (type is null) return state;
+
+        var lifecycle = new LifecycleEvent(type, GetString(payload, "reason"), time);
+
+        // Nothing from before the start or end of a turn can still be waiting.
+        if (type is "task_started" or "task_complete" or "turn_aborted")
+        {
+            return LogState.Empty with { Event = lifecycle, LastRecord = state.LastRecord };
+        }
+
+        return type.Contains("approval", StringComparison.OrdinalIgnoreCase) ? state with { Event = lifecycle } : state;
+    }
+
+    private static LogState ApplyToolCall(JsonElement payload, DateTimeOffset? time, LogState state)
+    {
+        if (GetString(payload, "call_id") is not string id) return state;
+
+        switch (GetString(payload, "type"))
+        {
+            case "custom_tool_call_output" or "function_call_output":
+                return state with { Approvals = state.Approvals.Remove(id) };
+
+            case "custom_tool_call" or "function_call" when time is not null && NeedsApproval(payload):
+                return state with { Approvals = state.Approvals.SetItem(id, time.Value) };
+
+            default:
+                return state;
+        }
+    }
+
+    /// <summary>
+    /// Checks whether a tool call asks for more access. Codex can call the tool directly, or
+    /// from a script that it passes to its <c>exec</c> tool.
+    /// </summary>
+    /// <param name="call">The tool call's payload</param>
+    /// <returns>True if it asks for more access</returns>
+    private static bool NeedsApproval(JsonElement call)
+    {
+        if (GetString(call, "name") == "request_permissions") return true;
+
+        var input = GetString(call, "input") ?? GetString(call, "arguments");
+        return input is not null && (PermissionsCall().IsMatch(input) || EscalatedCommand().IsMatch(input));
+    }
+
+    [GeneratedRegex(@"\btools\.request_permissions\s*\(")]
+    private static partial Regex PermissionsCall();
+
+    // Matches the setting rather than just its value, which could be in the command itself.
+    [GeneratedRegex(@"\bsandbox_permissions[""']?\s*:\s*[""']require_escalated[""']")]
+    private static partial Regex EscalatedCommand();
 
     private static DateTimeOffset? GetTime(JsonElement record)
         => DateTimeOffset.TryParse(

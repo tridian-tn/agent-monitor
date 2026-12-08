@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AgentMonitor.Core.Sessions;
 using AgentMonitor.Providers.Codex;
 using AgentMonitor.Providers.Codex.Internal;
@@ -200,6 +201,115 @@ public class CodexRolloutTests : IDisposable
         var (status, detail, _) = _reader.Read(path, Window);
         Assert.Equal(SessionStatus.AwaitingInput, status);
         Assert.Equal("needs approval", detail);
+    }
+
+    // Based on real sessions, one in the CLI and one in the desktop app.
+    private const string EscalatedScript =
+        """text(await tools.exec_command({cmd:"Start-Sleep -Seconds 30; Write-Output done",sandbox_permissions:"require_escalated",justification:"Do you approve running this PowerShell command once?",yield_time_ms:1000}));""";
+
+    private const string PermissionsScript =
+        """const result = await tools.request_permissions({permissions:{file_system:{write:["D:\\AgentMonitor"]}},reason:"You requested a write-access permission check."}); text(result);""";
+
+    private static string ScriptCall(string id, string input)
+        => JsonSerializer.Serialize(new
+        {
+            type = "response_item",
+            payload = new { type = "custom_tool_call", call_id = id, name = "exec", input },
+        });
+
+    private static string FunctionCall(string id, string name, string arguments)
+        => JsonSerializer.Serialize(new
+        {
+            type = "response_item",
+            payload = new { type = "function_call", call_id = id, name, arguments },
+        });
+
+    private static string Output(string id, string type = "custom_tool_call_output")
+        => JsonSerializer.Serialize(new { type = "response_item", payload = new { type, call_id = id, output = "done" } });
+
+    private static string TurnContext(string reviewer)
+        => JsonSerializer.Serialize(new { type = "turn_context", payload = new { approvals_reviewer = reviewer } });
+
+    /// <summary>Writes a log with a record every tenth of a second, starting at the given time.</summary>
+    private string WriteFrom(DateTimeOffset start, params string[] records)
+        => Write(
+            string.Concat(records.Select((r, i) => At(start.AddMilliseconds(i * 100), r) + "\n")), start.UtcDateTime);
+
+    [Theory]
+    [InlineData(EscalatedScript)]
+    [InlineData(PermissionsScript)]
+    public void Unanswered_approval_reads_as_awaiting_until_its_result(string input)
+    {
+        var start = DateTimeOffset.UtcNow.AddSeconds(-20);
+        var path = WriteFrom(
+            start, Event("task_started"), TurnContext("user"), ScriptCall("a", input), Event("token_count"));
+
+        var (status, detail, lastActivity) = _reader.Read(path, Window);
+        Assert.Equal(SessionStatus.AwaitingInput, status);
+        Assert.Equal("needs approval", detail);
+        Assert.Equal(start.AddMilliseconds(200), lastActivity);
+
+        // Another call's result doesn't answer it.
+        File.AppendAllText(path, At(DateTimeOffset.UtcNow, Output("b")) + "\n");
+        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+
+        File.AppendAllText(path, At(DateTimeOffset.UtcNow, Output("a")) + "\n");
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+        Assert.Equal(SessionStatus.Working, new RolloutStatusReader().Read(path, Window).Status);
+    }
+
+    [Theory]
+    [InlineData("request_permissions", "{}")]
+    [InlineData("exec_command", """{"cmd":"dir","sandbox_permissions":"require_escalated"}""")]
+    public void Approval_is_found_when_the_tool_is_called_directly(string name, string arguments)
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), FunctionCall("a", name, arguments));
+        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+
+        File.AppendAllText(path, At(DateTimeOffset.UtcNow, Output("a", "function_call_output")) + "\n");
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Fact]
+    public void New_approval_call_reads_as_working_at_first()
+    {
+        var path = WriteFrom(DateTimeOffset.UtcNow, Event("task_started"), ScriptCall("a", EscalatedScript));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Fact]
+    public void Approval_someone_else_reviews_reads_as_working()
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20),
+            Event("task_started"), TurnContext("auto_review"), ScriptCall("a", EscalatedScript));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Theory]
+    [InlineData("""text(await tools.exec_command({cmd:"rg require_escalated"}));""")]
+    [InlineData("""text(await tools.exec_command({cmd:"rg request_permissions"}));""")]
+    public void Command_that_only_mentions_approvals_reads_as_working(string input)
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), ScriptCall("a", input));
+
+        Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
+    }
+
+    [Theory]
+    [InlineData("turn_aborted", SessionStatus.Idle)]
+    [InlineData("task_started", SessionStatus.Working)]
+    public void Approval_does_not_outlive_its_turn(string next, SessionStatus expected)
+    {
+        var path = WriteFrom(
+            DateTimeOffset.UtcNow.AddSeconds(-20),
+            Event("task_started"), ScriptCall("a", EscalatedScript), Event(next));
+
+        Assert.Equal(expected, _reader.Read(path, Window).Status);
     }
 
     [Fact]
