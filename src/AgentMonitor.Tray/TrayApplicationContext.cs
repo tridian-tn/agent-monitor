@@ -313,60 +313,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(refresh);
 
         menu.Items.Add(new ToolStripSeparator());
-
-        var startup = new ToolStripMenuItem(Strings.MenuStartWithWindows)
-        {
-            Checked = SafeStartupEnabled(),
-            CheckOnClick = true,
-        };
-        startup.Click += (_, _) => SetStartup(startup.Checked);
-        menu.Items.Add(startup);
-
-        var notify = new ToolStripMenuItem(Strings.MenuNotifyWhenReady)
-        {
-            Checked = _settings.NotifyOnReady,
-            CheckOnClick = true,
-        };
-        notify.Click += (_, _) =>
-        {
-            _settings.NotifyOnReady = notify.Checked;
-            _settings.Save();
-        };
-        menu.Items.Add(notify);
-
-        var flash = new ToolStripMenuItem(Strings.MenuFlashWhenReady)
-        {
-            Checked = _settings.FlashOnReady,
-            CheckOnClick = true,
-        };
-        flash.Click += (_, _) =>
-        {
-            _settings.FlashOnReady = flash.Checked;
-            _settings.Save();
-        };
-        menu.Items.Add(flash);
-
-        var blocked = new ToolStripMenuItem(Strings.MenuShowBlocked)
-        {
-            Checked = _settings.ShowBlocked,
-            CheckOnClick = true,
-        };
-        blocked.Click += (_, _) =>
-        {
-            _settings.ShowBlocked = blocked.Checked;
-            _settings.Save();
-            _aggregator.SeparateBlocked = blocked.Checked;
-            Refresh();
-        };
-        menu.Items.Add(blocked);
-
-        var updates = new ToolStripMenuItem(Strings.MenuCheckForUpdates)
-        {
-            Checked = _settings.CheckForUpdates,
-            CheckOnClick = true,
-        };
-        updates.Click += (_, _) => SetCheckForUpdates(updates.Checked);
-        menu.Items.Add(updates);
+        menu.Items.Add(BuildOptionsMenu());
 
         var log = new ToolStripMenuItem(Strings.MenuOpenLog) { Enabled = File.Exists(Problems.Log?.FilePath) };
         log.Click += (_, _) => OpenLog();
@@ -392,6 +339,68 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var exit = new ToolStripMenuItem(Strings.MenuExit);
         exit.Click += (_, _) => ExitThread();
         menu.Items.Add(exit);
+    }
+
+    /// <summary>Builds the submenu of tickboxes that change how the app behaves.</summary>
+    private ToolStripMenuItem BuildOptionsMenu()
+    {
+        var menu = new ToolStripMenuItem(Strings.MenuOptions);
+
+        var startup = new ToolStripMenuItem(Strings.MenuStartWithWindows)
+        {
+            Checked = SafeStartupEnabled(),
+            CheckOnClick = true,
+        };
+        startup.Click += (_, _) => SetStartup(startup.Checked);
+        menu.DropDownItems.Add(startup);
+
+        var notify = new ToolStripMenuItem(Strings.MenuNotifyWhenReady)
+        {
+            Checked = _settings.NotifyOnReady,
+            CheckOnClick = true,
+        };
+        notify.Click += (_, _) =>
+        {
+            _settings.NotifyOnReady = notify.Checked;
+            _settings.Save();
+        };
+        menu.DropDownItems.Add(notify);
+
+        var flash = new ToolStripMenuItem(Strings.MenuFlashWhenReady)
+        {
+            Checked = _settings.FlashOnReady,
+            CheckOnClick = true,
+        };
+        flash.Click += (_, _) =>
+        {
+            _settings.FlashOnReady = flash.Checked;
+            _settings.Save();
+        };
+        menu.DropDownItems.Add(flash);
+
+        var blocked = new ToolStripMenuItem(Strings.MenuShowBlocked)
+        {
+            Checked = _settings.ShowBlocked,
+            CheckOnClick = true,
+        };
+        blocked.Click += (_, _) =>
+        {
+            _settings.ShowBlocked = blocked.Checked;
+            _settings.Save();
+            _aggregator.SeparateBlocked = blocked.Checked;
+            Refresh();
+        };
+        menu.DropDownItems.Add(blocked);
+
+        var updates = new ToolStripMenuItem(Strings.MenuCheckForUpdates)
+        {
+            Checked = _settings.CheckForUpdates,
+            CheckOnClick = true,
+        };
+        updates.Click += (_, _) => SetCheckForUpdates(updates.Checked);
+        menu.DropDownItems.Add(updates);
+
+        return menu;
     }
 
     private static void OpenLog()

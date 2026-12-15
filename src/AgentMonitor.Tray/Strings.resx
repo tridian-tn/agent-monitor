@@ -169,6 +169,10 @@
   <data name="MenuOpenLog" xml:space="preserve">
     <value>Open problem log</value>
   </data>
+  <data name="MenuOptions" xml:space="preserve">
+    <value>Options</value>
+    <comment>A submenu of tickboxes, such as "Start with Windows".</comment>
+  </data>
   <data name="MenuPreciseMode" xml:space="preserve">
     <value>Precise mode (hooks)</value>
   </data>
