@@ -52,18 +52,34 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
         if (hook.Event == "SubagentStop")
             return (SessionStatus.Working, null, lastActivity);
 
-        // Stop / Notification mean "awaiting you" — unless the assistant has written since
-        // the event, in which case the session resumed (e.g. an approved tool ran).
+        // Stop / Notification mean "awaiting you" or "blocked" — unless the assistant has
+        // written since the event, in which case the session resumed (e.g. an approved tool ran).
         if (HasResumedSince(record, hook.Timestamp))
             return (SessionStatus.Working, null, DateTimeOffset.UtcNow);
+
+        // A user record after a prompt means you've answered it. Turning a tool down or
+        // interrupting fires no hook, so the transcript has to say what happened next.
+        if (hook.Event == "Notification" && HasAnsweredSince(record, hook.Timestamp))
+            return _fallback.Interpret(record);
 
         return hook.Event switch
         {
             "Stop" => (SessionStatus.AwaitingInput, Strings.DetailFinished, lastActivity),
-            "Notification" => (SessionStatus.AwaitingInput, hook.Message ?? Strings.DetailNeedsAttention, lastActivity),
+            "Notification" => (NotificationStatus(hook), hook.Message ?? Strings.DetailNeedsAttention, lastActivity),
             _ => _fallback.Interpret(record),
         };
     }
+
+    /// <summary>
+    /// Tells a prompt that's holding up a turn from a reminder about one that's finished.
+    /// Claude Code sends <c>idle_prompt</c> a minute after a turn ends if you haven't typed.
+    /// </summary>
+    /// <param name="hook">A Notification marker</param>
+    /// <returns>Blocked for a permission or question prompt, otherwise AwaitingInput</returns>
+    private static SessionStatus NotificationStatus(HookStatusRecord hook)
+        => hook.NotificationType is "permission_prompt" or "elicitation_dialog" or "elicitation_url_dialog"
+            ? SessionStatus.Blocked
+            : SessionStatus.AwaitingInput;
 
     /// <summary>
     /// Checks for an assistant record newer than the event. The file's write time won't
@@ -80,5 +96,18 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
             return false;
 
         return _transcript.ReadLastAssistantTime(path) > eventTime.Value + ResumeTolerance;
+    }
+
+    /// <summary>Checks for a user or assistant record newer than the event.</summary>
+    private bool HasAnsweredSince(SessionRecord record, DateTimeOffset? eventTime)
+    {
+        if (eventTime is null)
+            return false;
+
+        var path = _paths.FindTranscript(record.SessionId, record.Cwd);
+        if (path is null)
+            return false;
+
+        return _transcript.ReadLastTurnRecordTime(path) > eventTime.Value + ResumeTolerance;
     }
 }

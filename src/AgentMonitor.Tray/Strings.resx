@@ -144,7 +144,7 @@
     <value>Exit</value>
   </data>
   <data name="MenuFlashWhenReady" xml:space="preserve">
-    <value>Flash green circle when ready</value>
+    <value>Flash a circle when ready</value>
   </data>
   <data name="MenuHookSinkMissing" xml:space="preserve">
     <value>Hook sink not found</value>
@@ -170,6 +170,10 @@
   <data name="MenuRemoveHooks" xml:space="preserve">
     <value>Remove hooks</value>
   </data>
+  <data name="MenuShowBlocked" xml:space="preserve">
+    <value>Show blocked sessions in red</value>
+    <comment>A tickbox. When it's off, sessions waiting for an approval or an answer show as finished.</comment>
+  </data>
   <data name="MenuStartWithWindows" xml:space="preserve">
     <value>Start with Windows</value>
   </data>
@@ -181,9 +185,17 @@
     <value>is ready for you</value>
     <comment>A notification's text when the session gave no detail.</comment>
   </data>
+  <data name="NotifyNoDetailBlocked" xml:space="preserve">
+    <value>is waiting for you to approve or answer something</value>
+    <comment>A notification's text when a blocked session gave no detail.</comment>
+  </data>
   <data name="NotifyTitle" xml:space="preserve">
     <value>{0} — ready for you</value>
     <comment>A notification's title. {0} is the session's name.</comment>
+  </data>
+  <data name="NotifyTitleBlocked" xml:space="preserve">
+    <value>{0} — blocked, needs you</value>
+    <comment>A notification's title when the session can't carry on until the user approves something or answers a question. {0} is the session's name.</comment>
   </data>
   <data name="OpenFailed" xml:space="preserve">
     <value>Couldn't bring this session's window to the front.</value>
@@ -211,6 +223,14 @@
   <data name="SettingsUnexpectedFormat" xml:space="preserve">
     <value>"{0}" in {1} isn't in the expected format, so the file hasn't been changed.</value>
     <comment>{0} is a setting's name and {1} the path to the file.</comment>
+  </data>
+  <data name="StateBlocked" xml:space="preserve">
+    <value>blocked, needs you</value>
+    <comment>A session's state in the menu, when it can't carry on until the user approves something or answers a question, and the user hasn't looked yet.</comment>
+  </data>
+  <data name="StateBlockedSeen" xml:space="preserve">
+    <value>blocked (seen)</value>
+    <comment>A session's state in the menu, when it's blocked and the user has already looked.</comment>
   </data>
   <data name="StateError" xml:space="preserve">
     <value>error</value>

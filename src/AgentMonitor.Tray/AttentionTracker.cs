@@ -6,6 +6,8 @@ namespace AgentMonitor.Tray;
 /// <summary>
 /// Turns a set of sessions into a tray colour by how much they want you:
 /// <list type="bullet">
+///   <item><b>Red</b> — at least one session is blocked partway through a turn, waiting
+///   for an approval or an answer, and you haven't looked yet ("stuck on you").</item>
 ///   <item><b>Green</b> — at least one session became ready recently and you
 ///   haven't looked yet ("needs you now").</item>
 ///   <item><b>Amber</b> — something is working, nothing fresh waiting.</item>
@@ -13,7 +15,8 @@ namespace AgentMonitor.Tray;
 /// </list>
 /// A waiting session stops counting as "fresh" once you look at it (its window
 /// shares the foreground lineage and hosts no other session), when it resumes/dies,
-/// or after a timeout.
+/// or after a timeout. A blocked session doesn't time out, because it can't get any
+/// further until you do something.
 ///
 /// Sessions are evaluated in the background but acknowledged from the UI, so the two take
 /// turns.
@@ -28,6 +31,7 @@ internal sealed class AttentionTracker
     private readonly TimeSpan _freshWindow;
     private readonly Dictionary<string, WaitingSession> _waiting = new();
     private DateTimeOffset _lastEvaluated;
+    private bool _separatedBlocked = true;
 
     // The last process map, and the foreground and session processes it was made for.
     private Dictionary<int, int>? _parents;
@@ -41,6 +45,9 @@ internal sealed class AttentionTracker
 
         /// <summary>Its LastActivity at that point.</summary>
         public DateTimeOffset? LastActivity { get; set; }
+
+        /// <summary>Its status at that point, which is AwaitingInput or Blocked.</summary>
+        public SessionStatus Status { get; set; }
 
         public bool IsSeen { get; set; }
 
@@ -62,32 +69,54 @@ internal sealed class AttentionTracker
     /// </summary>
     public IReadOnlyList<AgentSession> NewlyReady { get; private set; } = Array.Empty<AgentSession>();
 
+    /// <summary>Works out the tray colour, and which sessions need you.</summary>
+    /// <param name="sessions">Every session in the latest snapshot</param>
+    /// <param name="now">The current time</param>
+    /// <param name="foregroundPid">Gets the foreground window's process</param>
+    /// <param name="parentMap">Gets every process's parent</param>
+    /// <param name="separatesBlocked">Whether the snapshot kept blocked sessions apart from finished ones</param>
+    /// <returns>The colour, and the sessions that need you</returns>
     public (TrayColor Color, IReadOnlyList<AgentSession> NeedsYou) Evaluate(
         IReadOnlyList<AgentSession> sessions,
         DateTimeOffset now,
         Func<int?> foregroundPid,
-        Func<Dictionary<int, int>> parentMap)
+        Func<Dictionary<int, int>> parentMap,
+        bool separatesBlocked = true)
     {
-        lock (_lock) return EvaluateLocked(sessions, now, foregroundPid, parentMap);
+        lock (_lock) return EvaluateLocked(sessions, now, foregroundPid, parentMap, separatesBlocked);
     }
 
     private (TrayColor Color, IReadOnlyList<AgentSession> NeedsYou) EvaluateLocked(
         IReadOnlyList<AgentSession> sessions,
         DateTimeOffset now,
         Func<int?> foregroundPid,
-        Func<Dictionary<int, int>> parentMap)
+        Func<Dictionary<int, int>> parentMap,
+        bool separatesBlocked)
     {
-        var awaiting = sessions.Where(s => s.Status == SessionStatus.AwaitingInput).ToList();
+        var awaiting = sessions.Where(s => s.Status.IsWaiting()).ToList();
+
+        // Turning the setting on or off moves sessions between blocked and finished, which
+        // isn't news.
+        bool settingChanged = separatesBlocked != _separatedBlocked;
+        _separatedBlocked = separatesBlocked;
 
         foreach (var session in awaiting)
         {
-            // If it's back from a gap with newer activity, it's finished again since.
+            // If it's back from a gap with newer activity, it's finished again since. Going
+            // between blocked and finished without being seen to work is news too, even if
+            // you'd seen it before.
             var waiting = Remember(session);
             bool wasAway = waiting.LastWaiting != _lastEvaluated;
             if (wasAway && session.LastActivity > waiting.LastActivity) waiting.IsAnnounced = false;
+            if (waiting.LastWaiting != default && session.Status != waiting.Status && !settingChanged)
+            {
+                waiting.IsAnnounced = false;
+                waiting.IsSeen = false;
+            }
 
             waiting.LastWaiting = now;
             waiting.LastActivity = session.LastActivity;
+            waiting.Status = session.Status;
         }
 
         _lastEvaluated = now;
@@ -133,11 +162,13 @@ internal sealed class AttentionTracker
 
         NewlyReady = newlyReady;
 
-        var color = needsYou.Count > 0
-            ? TrayColor.Green
-            : sessions.Any(s => s.Status == SessionStatus.Working)
-                ? TrayColor.Amber
-                : TrayColor.Grey;
+        var color = needsYou.Any(s => s.Status == SessionStatus.Blocked)
+            ? TrayColor.Red
+            : needsYou.Count > 0
+                ? TrayColor.Green
+                : sessions.Any(s => s.Status == SessionStatus.Working)
+                    ? TrayColor.Amber
+                    : TrayColor.Grey;
 
         return (color, needsYou);
     }
@@ -187,7 +218,7 @@ internal sealed class AttentionTracker
     private bool IsFreshAndUnseen(AgentSession session, DateTimeOffset now)
     {
         var since = session.LastActivity ?? now;
-        bool fresh = now - since < _freshWindow;
+        bool fresh = session.Status == SessionStatus.Blocked || now - since < _freshWindow;
         bool seen = _waiting.TryGetValue(Key(session), out var waiting) && waiting.IsSeen
             && (session.LastActivity is null
                 ? waiting.SeenActivity is null

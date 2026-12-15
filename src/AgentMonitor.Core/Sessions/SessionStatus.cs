@@ -12,8 +12,14 @@ public enum SessionStatus
     /// <summary>The agent is actively generating output or running tools.</summary>
     Working,
 
-    /// <summary>The agent has finished its turn or is blocked waiting on the user.</summary>
+    /// <summary>The agent has finished its turn and it's the user's go.</summary>
     AwaitingInput,
+
+    /// <summary>
+    /// The agent has stopped partway through a turn and can't carry on until the user
+    /// approves something or answers a question.
+    /// </summary>
+    Blocked,
 
     /// <summary>The session is alive but idle with nothing pending.</summary>
     Idle,

@@ -12,16 +12,43 @@ internal sealed class TrayIconRenderer : IDisposable
 
     public TrayIconRenderer()
     {
-        _icons[TrayColor.Grey] = Build(Color.FromArgb(130, 130, 135));
-        _icons[TrayColor.Amber] = Build(Color.FromArgb(240, 160, 30));
-        _icons[TrayColor.Green] = Build(Color.FromArgb(40, 180, 80));
-        _icons[TrayColor.Red] = Build(Color.FromArgb(220, 53, 47));
+        foreach (var color in Enum.GetValues<TrayColor>()) _icons[color] = Build(color);
     }
 
     public Icon Get(TrayColor color) => _icons[color];
 
-    private Icon Build(Color color)
+    /// <summary>Gets the colour the icon is drawn in, which the flash overlay uses too.</summary>
+    /// <param name="color">The tray state</param>
+    /// <returns>The colour to fill the circle with</returns>
+    public static Color FillFor(TrayColor color) => color switch
     {
+        TrayColor.Amber => Color.FromArgb(240, 160, 30),
+        TrayColor.Green => Color.FromArgb(40, 180, 80),
+        TrayColor.Red => Color.FromArgb(220, 53, 47),
+        _ => Color.FromArgb(130, 130, 135),
+    };
+
+    /// <summary>
+    /// Draws a white exclamation mark in a circle, so that a blocked session doesn't rely on
+    /// telling red from green.
+    /// </summary>
+    /// <param name="g">Where to draw it</param>
+    /// <param name="circle">The bounds of the circle</param>
+    public static void DrawBlockedMark(Graphics g, RectangleF circle)
+    {
+        float d = circle.Width;
+        float barWidth = d * 0.14f;
+        float dot = d * 0.16f;
+        float centreX = circle.X + d / 2;
+
+        using var white = new SolidBrush(Color.White);
+        g.FillRectangle(white, centreX - barWidth / 2, circle.Y + d * 0.2f, barWidth, d * 0.42f);
+        g.FillEllipse(white, centreX - dot / 2, circle.Y + d * 0.69f, dot, dot);
+    }
+
+    private Icon Build(TrayColor state)
+    {
+        var color = FillFor(state);
         using var bitmap = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bitmap))
         {
@@ -36,6 +63,8 @@ internal sealed class TrayIconRenderer : IDisposable
 
             using var gloss = new SolidBrush(Color.FromArgb(70, 255, 255, 255));
             g.FillEllipse(gloss, 10, 8, 9, 6);
+
+            if (state == TrayColor.Red) DrawBlockedMark(g, new RectangleF(4, 4, 24, 24));
         }
 
         IntPtr handle = bitmap.GetHicon();

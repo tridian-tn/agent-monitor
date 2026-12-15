@@ -15,11 +15,17 @@ internal sealed class AppSettings
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "AgentMonitor", "settings.json");
 
-    /// <summary>Flash a green circle on the active monitor when a session becomes ready.</summary>
+    /// <summary>Flash a circle on the active monitor when a session becomes ready.</summary>
     public bool FlashOnReady { get; set; } = true;
 
     /// <summary>Show a notification when a session becomes ready.</summary>
     public bool NotifyOnReady { get; set; } = true;
+
+    /// <summary>
+    /// Tell sessions that are blocked partway through a turn apart from finished ones. When
+    /// it's off, blocked sessions show as finished.
+    /// </summary>
+    public bool ShowBlocked { get; set; } = true;
 
     /// <summary>Where this instance loads from and saves to. Not itself persisted.</summary>
     [JsonIgnore]

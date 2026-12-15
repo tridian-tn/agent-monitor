@@ -98,6 +98,46 @@ public class StatusAggregatorTests
     }
 
     [Fact]
+    public void Keeps_blocked_sessions_however_long_they_have_waited()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var aggregator = new StatusAggregator(new ISessionProvider[]
+        {
+            new FakeProvider("a", () => new[]
+            {
+                Session("a", "b", SessionStatus.Blocked, now.AddHours(-3)),
+                Session("a", "f", SessionStatus.AwaitingInput, now.AddHours(-3)),
+            }),
+        });
+
+        var result = aggregator.Compute(now);
+
+        Assert.Equal("b", Assert.Single(result.Sessions).SessionId);
+        Assert.Equal(1, result.AwaitingCount);
+    }
+
+    [Fact]
+    public void Reports_blocked_sessions_as_finished_when_they_are_not_kept_apart()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var aggregator = new StatusAggregator(new ISessionProvider[]
+        {
+            new FakeProvider("a", () => new[]
+            {
+                Session("a", "recent", SessionStatus.Blocked, now.AddMinutes(-1)) with { Detail = "permission prompt" },
+                Session("a", "old", SessionStatus.Blocked, now.AddHours(-3)),
+            }),
+        })
+        { SeparateBlocked = false };
+
+        var session = Assert.Single(aggregator.Compute(now).Sessions); // the old one ages out as before
+
+        Assert.Equal("recent", session.SessionId);
+        Assert.Equal(SessionStatus.AwaitingInput, session.Status);
+        Assert.Equal("permission prompt", session.Detail);
+    }
+
+    [Fact]
     public void Keeps_sessions_without_a_timestamp()
     {
         // Explicit live status (e.g. daemon-reported) with no clock to age out.

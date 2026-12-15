@@ -19,6 +19,9 @@ public class AttentionTrackerTests
             ProcessId = pid,
         };
 
+    private static AgentSession Blocked(DateTimeOffset since, int pid = 100, string id = "s1")
+        => Awaiting(since, pid, id) with { Status = SessionStatus.Blocked };
+
     private static AgentSession Working(string id = "w1")
         => new() { ProviderId = "claude-code", SessionId = id, Title = id, Status = SessionStatus.Working };
 
@@ -304,5 +307,114 @@ public class AttentionTrackerTests
 
         Assert.Equal(TrayColor.Green, color);
         Assert.Single(needsYou);
+    }
+
+    [Fact]
+    public void Unseen_blocked_session_is_red_even_beside_a_finished_one()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var blocked = Blocked(Now.AddSeconds(-30));
+        var finished = Awaiting(Now.AddSeconds(-30), id: "s2");
+
+        var (color, needsYou) = tracker.Evaluate(new[] { finished, blocked }, Now, NoFocus, NoMap);
+
+        Assert.Equal(TrayColor.Red, color);
+        Assert.Equal(new[] { blocked }, needsYou.Where(s => s.Status == SessionStatus.Blocked));
+        Assert.Equal(2, needsYou.Count);
+    }
+
+    [Fact]
+    public void Blocked_session_does_not_time_out()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var (color, needsYou) = tracker.Evaluate(
+            new[] { Blocked(Now.AddHours(-2)) }, Now, NoFocus, NoMap);
+
+        Assert.Equal(TrayColor.Red, color);
+        Assert.Single(needsYou);
+    }
+
+    [Fact]
+    public void Acknowledged_blocked_session_is_grey()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var blocked = Blocked(Now.AddSeconds(-30));
+        tracker.Evaluate(new[] { blocked }, Now, NoFocus, NoMap);
+
+        tracker.Acknowledge(blocked);
+
+        Assert.Equal(TrayColor.Grey, tracker.Evaluate(new[] { blocked }, Now.AddSeconds(1), NoFocus, NoMap).Color);
+    }
+
+    [Fact]
+    public void Focusing_a_blocked_session_window_clears_red()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var map = new Dictionary<int, int> { [100] = 200 };
+
+        var (color, needsYou) = tracker.Evaluate(
+            new[] { Blocked(Now.AddMinutes(-20)) }, Now, () => 200, () => map);
+
+        Assert.Equal(TrayColor.Grey, color);
+        Assert.Empty(needsYou);
+    }
+
+    [Fact]
+    public void Going_from_blocked_to_finished_pings_again_even_if_seen()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var blocked = Blocked(Now);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, blocked));
+        tracker.Acknowledge(blocked);
+        Assert.Empty(Pings(tracker, 2, blocked));
+
+        // Its time doesn't move, so only the change of status says it's news.
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 3, Awaiting(Now)));
+        Assert.Empty(Pings(tracker, 4, Awaiting(Now)));
+    }
+
+    [Fact]
+    public void Going_from_finished_to_blocked_pings_again()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Awaiting(Now)));
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 2, Blocked(Now)));
+        Assert.Equal(TrayColor.Red, tracker.Evaluate(new[] { Blocked(Now) }, Now.AddSeconds(3), NoFocus, NoMap).Color);
+    }
+
+    [Fact]
+    public void Turning_blocked_on_or_off_does_not_ping_a_seen_session()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var blocked = Blocked(Now);
+        var asFinished = Awaiting(Now);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, blocked));
+        tracker.Acknowledge(blocked);
+
+        // Off: the aggregator reports it as finished.
+        Assert.Empty(tracker.Evaluate(new[] { asFinished }, Now.AddSeconds(2), NoFocus, NoMap, separatesBlocked: false).NeedsYou);
+        Assert.Empty(tracker.NewlyReady);
+        Assert.Empty(tracker.Evaluate(new[] { asFinished }, Now.AddSeconds(3), NoFocus, NoMap, separatesBlocked: false).NeedsYou);
+
+        // And back on.
+        Assert.Empty(tracker.Evaluate(new[] { blocked }, Now.AddSeconds(4), NoFocus, NoMap).NeedsYou);
+        Assert.Empty(tracker.NewlyReady);
+        Assert.Equal(TrayColor.Grey, tracker.Evaluate(new[] { blocked }, Now.AddSeconds(5), NoFocus, NoMap).Color);
+    }
+
+    [Fact]
+    public void Turning_blocked_on_or_off_does_not_ping_an_announced_session_again()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, Blocked(Now)));
+
+        // It's still unseen and recent, so it stays green, but you've already been told.
+        var (color, _) = tracker.Evaluate(new[] { Awaiting(Now) }, Now.AddSeconds(2), NoFocus, NoMap, separatesBlocked: false);
+        Assert.Equal(TrayColor.Green, color);
+        Assert.Empty(tracker.NewlyReady);
     }
 }

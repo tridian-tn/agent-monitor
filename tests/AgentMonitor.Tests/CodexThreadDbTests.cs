@@ -72,13 +72,15 @@ public class CodexThreadDbTests : IDisposable
 
     private const string ThreadId = "019f03c3-8d19-7f63-be89-1611e9639e78";
 
-    /// <summary>Adds a thread whose last turn started three hours ago, with a matching file time.</summary>
+    /// <summary>Adds a thread with a long last turn, and a file time from when it started.</summary>
     /// <param name="lastEvent">The last event in its log</param>
     /// <param name="lastEventTime">When that event was written</param>
     /// <param name="originator">The program that started it</param>
-    private void AddLongTurn(string lastEvent, DateTimeOffset lastEventTime, string originator = "Codex Desktop")
+    /// <param name="hoursAgo">How long ago the turn started</param>
+    private void AddLongTurn(
+        string lastEvent, DateTimeOffset lastEventTime, string originator = "Codex Desktop", int hoursAgo = 3)
     {
-        var started = Now.AddHours(-3);
+        var started = Now.AddHours(-hoursAgo);
         var log = Path.Combine(_root, "rollout-long.jsonl");
         File.WriteAllLines(log, new[]
         {
@@ -120,6 +122,20 @@ public class CodexThreadDbTests : IDisposable
         AddLongTurn(lastEvent, Now.AddMinutes(-16));
 
         Assert.Empty(new CodexProvider(_root).ReadSessions(Now, () => true));
+    }
+
+    [Theory]
+    [InlineData(-60, true)]
+    [InlineData(-239, true)]
+    [InlineData(-241, false)]
+    public void Blocked_thread_is_listed_for_four_hours(int minutes, bool listed)
+    {
+        AddLongTurn("exec_approval_request", Now.AddMinutes(minutes), hoursAgo: 5);
+
+        var sessions = new CodexProvider(_root).ReadSessions(Now, () => true);
+
+        Assert.Equal(listed, sessions.Any(s => s.Status == SessionStatus.Blocked));
+        Assert.Equal(listed ? 1 : 0, sessions.Count);
     }
 
     [Theory]

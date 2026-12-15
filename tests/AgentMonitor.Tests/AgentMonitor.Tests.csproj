@@ -18,6 +18,10 @@
     <ProjectReference Include="..\..\src\AgentMonitor.Core\AgentMonitor.Core.csproj" />
     <ProjectReference Include="..\..\src\AgentMonitor.Providers.ClaudeCode\AgentMonitor.Providers.ClaudeCode.csproj" />
     <ProjectReference Include="..\..\src\AgentMonitor.Providers.Codex\AgentMonitor.Providers.Codex.csproj" />
+    <!-- Built first so HookSinkTests can run it, but not referenced. -->
+    <ProjectReference Include="..\..\src\AgentMonitor.HookSink\AgentMonitor.HookSink.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
     <!-- Built first so StringsTests can read the tray app's resources, but not referenced. -->
     <ProjectReference Include="..\..\src\AgentMonitor.Tray\AgentMonitor.Tray.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
@@ -38,6 +42,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="HookSinkPath" Value="$(MSBuildThisFileDirectory)..\..\src\AgentMonitor.HookSink\bin\$(Configuration)\net10.0\AgentMonitor.HookSink.exe" />
     <AssemblyMetadata Include="TrayAssemblyPath" Value="$(MSBuildThisFileDirectory)..\..\src\AgentMonitor.Tray\bin\$(Configuration)\net10.0-windows\AgentMonitor.dll" />
   </ItemGroup>
 
