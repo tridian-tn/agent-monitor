@@ -14,6 +14,12 @@
       <StronglyTypedNamespace Condition="'%(Filename)%(Extension)' == 'Strings.resx' and '%(StronglyTypedNamespace)' == ''">$(RootNamespace)</StronglyTypedNamespace>
       <StronglyTypedClassName Condition="'%(Filename)%(Extension)' == 'Strings.resx'">Strings</StronglyTypedClassName>
     </EmbeddedResource>
+
+    <!--
+      The Visual Studio resource designer can write its own Strings.Designer.cs next to the
+      resx, which would declare Strings a second time. It isn't needed, so leave it out.
+    -->
+    <Compile Remove="Strings.Designer.cs" />
   </ItemGroup>
 
 </Project>

@@ -374,7 +374,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     };
 
     private static string Truncate(string value, int max)
-        => value.Length <= max ? value : value[..max];
+    {
+        if (value.Length <= max) return value;
+
+        // Don't cut a character that takes two UTF-16 units in half.
+        return value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)];
+    }
 
     protected override void Dispose(bool disposing)
     {
