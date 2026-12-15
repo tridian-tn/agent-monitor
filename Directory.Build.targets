@@ -2,15 +2,17 @@
 
   <!--
     A project's user-facing text lives in Strings.resx at its root. The Strings class is
-    generated at build time, so there's no Designer.cs to check in or keep in step.
+    generated at build time, so there's no Designer.cs to check in or keep in step. This
+    matches by file name, so a Strings.resx linked from another project gets it too, and a
+    translation such as Strings.fr.resx doesn't.
   -->
   <ItemGroup>
-    <EmbeddedResource Update="Strings.resx">
-      <Generator>MSBuild:Compile</Generator>
-      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
-      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
-      <StronglyTypedNamespace>$(RootNamespace)</StronglyTypedNamespace>
-      <StronglyTypedClassName>Strings</StronglyTypedClassName>
+    <EmbeddedResource Update="@(EmbeddedResource)">
+      <Generator Condition="'%(Filename)%(Extension)' == 'Strings.resx'">MSBuild:Compile</Generator>
+      <StronglyTypedFileName Condition="'%(Filename)%(Extension)' == 'Strings.resx'">$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage Condition="'%(Filename)%(Extension)' == 'Strings.resx'">CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace Condition="'%(Filename)%(Extension)' == 'Strings.resx' and '%(StronglyTypedNamespace)' == ''">$(RootNamespace)</StronglyTypedNamespace>
+      <StronglyTypedClassName Condition="'%(Filename)%(Extension)' == 'Strings.resx'">Strings</StronglyTypedClassName>
     </EmbeddedResource>
   </ItemGroup>
 

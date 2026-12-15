@@ -33,11 +33,7 @@
     <!-- Their text, under the same class and resource name as in the tray app. -->
     <EmbeddedResource Include="..\..\src\AgentMonitor.Tray\Strings.resx">
       <LogicalName>AgentMonitor.Tray.Strings.resources</LogicalName>
-      <Generator>MSBuild:Compile</Generator>
-      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
-      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
       <StronglyTypedNamespace>AgentMonitor.Tray</StronglyTypedNamespace>
-      <StronglyTypedClassName>Strings</StronglyTypedClassName>
     </EmbeddedResource>
   </ItemGroup>
 
