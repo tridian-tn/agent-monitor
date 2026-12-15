@@ -96,7 +96,9 @@ it more access. There are a few limits:
 - A command you've already allowed can show as blocked while it runs.
 - Other requests, such as for MCP tools or network access, might still show as working.
 
-### Menu options
+### Options
+
+Right-click the icon and choose **Options** to tick or untick these.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -119,13 +121,13 @@ look if a session is missing or shows the wrong status.
 
 Hooks and **Start with Windows** both store the app's full path. After moving the
 folder, run the app from its new location and choose **Install hooks** again, which
-replaces the old ones. Then untick **Start with Windows** and tick it again.
+replaces the old ones. Then untick **Options > Start with Windows** and tick it again.
 
 ### Uninstall
 
 1. Choose **Precise mode (hooks) > Remove hooks**. Otherwise, Claude Code will keep
    trying to run a program that no longer exists.
-2. Untick **Start with Windows**.
+2. Untick **Options > Start with Windows**.
 3. Choose **Exit** and delete the app's folder.
 
 These files may be left behind, and you can delete them:
