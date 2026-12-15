@@ -23,6 +23,10 @@ public sealed class CodexProvider : ISessionProvider
     // often than checking on the ones we know about.
     private static readonly TimeSpan FindInterval = TimeSpan.FromSeconds(5);
 
+    // A blocked session can't get anywhere until you come back, so it's listed for longer.
+    // There's no telling whether it's still open, so it can't be listed for ever.
+    private static readonly TimeSpan BlockedWindow = TimeSpan.FromHours(4);
+
     private readonly CodexPaths _paths;
     private readonly ThreadDbScanner _dbScanner;
     private readonly RolloutScanner _fileScanner;
@@ -72,7 +76,8 @@ public sealed class CodexProvider : ISessionProvider
             if (!File.Exists(meta.Path)) continue;
 
             var (status, detail, lastActivity) = _status.Read(meta.Path, _workingWindow);
-            if (lastActivity is null || now - lastActivity > _recencyWindow) continue;
+            var window = status == SessionStatus.Blocked && BlockedWindow > _recencyWindow ? BlockedWindow : _recencyWindow;
+            if (lastActivity is null || now - lastActivity > window) continue;
 
             var originator = meta.Originator ?? OriginatorFor(meta.Path);
             sessions.Add(new AgentSession

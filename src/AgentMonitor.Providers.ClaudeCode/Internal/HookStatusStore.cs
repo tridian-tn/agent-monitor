@@ -15,6 +15,12 @@ internal sealed class HookStatusRecord
     /// <summary>Optional message, e.g. a Notification's text.</summary>
     [JsonPropertyName("message")] public string? Message { get; set; }
 
+    /// <summary>
+    /// What a Notification was for, e.g. "permission_prompt" or "idle_prompt". Missing from
+    /// older versions of Claude Code, and from markers written by older versions of the sink.
+    /// </summary>
+    [JsonPropertyName("notificationType")] public string? NotificationType { get; set; }
+
     [JsonPropertyName("timestamp")] public DateTimeOffset? Timestamp { get; set; }
 }
 

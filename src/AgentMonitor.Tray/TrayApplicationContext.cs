@@ -10,8 +10,8 @@ namespace AgentMonitor.Tray;
 /// <summary>
 /// Owns the tray icon and the polling loop. Providers are injected as a list, so
 /// adding a new LLM tool is just adding another <see cref="ISessionProvider"/>.
-/// The colour comes from <see cref="AttentionTracker"/>: green only when a session
-/// recently became ready and you haven't looked yet.
+/// The colour comes from <see cref="AttentionTracker"/>: red when a session is blocked
+/// and you haven't looked yet, and green when one recently finished and you haven't.
 /// </summary>
 internal sealed class TrayApplicationContext : ApplicationContext
 {
@@ -47,7 +47,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             claude,
             new CodexProvider(),
         };
-        _aggregator = new StatusAggregator(providers);
+        _aggregator = new StatusAggregator(providers) { SeparateBlocked = _settings.ShowBlocked };
 
         _notifyIcon = new NotifyIcon
         {
@@ -84,7 +84,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             status.Sessions,
             DateTimeOffset.UtcNow,
             ForegroundWindow.GetForegroundPid,
-            ForegroundWindow.BuildParentMap);
+            ForegroundWindow.BuildParentMap,
+            status.SeparatesBlocked);
 
         return new PollResult(status, color, needsYou, _tracker.NewlyReady);
     }
@@ -98,17 +99,25 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _notifyIcon.Icon = _renderer.Get(result.Color);
         _notifyIcon.Text = Truncate(string.Format(Strings.TrayTooltip, DescribeColor(result.Color), result.Status.Summary), 63);
 
-        if (_settings.FlashOnReady && result.NewlyReady.Count > 0) _flash.Flash();
+        if (_settings.FlashOnReady && result.NewlyReady.Count > 0) _flash.Flash(FlashColor(result.NewlyReady));
         if (_settings.NotifyOnReady) Notify(result.NewlyReady);
     }
+
+    private static TrayColor FlashColor(IReadOnlyList<AgentSession> newlyReady)
+        => newlyReady.Any(s => s.Status == SessionStatus.Blocked) ? TrayColor.Red : TrayColor.Green;
 
     private void Notify(IReadOnlyList<AgentSession> newlyReady)
     {
         foreach (var session in newlyReady)
         {
-            var detail = string.IsNullOrEmpty(session.Detail) ? Strings.NotifyNoDetail : session.Detail;
+            bool blocked = session.Status == SessionStatus.Blocked;
+            var title = string.Format(blocked ? Strings.NotifyTitleBlocked : Strings.NotifyTitle, session.Title);
+            var detail = string.IsNullOrEmpty(session.Detail)
+                ? blocked ? Strings.NotifyNoDetailBlocked : Strings.NotifyNoDetail
+                : session.Detail;
+
             _notified.Add(session, DateTimeOffset.UtcNow);
-            _notifyIcon.ShowBalloonTip(3000, string.Format(Strings.NotifyTitle, session.Title), detail, ToolTipIcon.Info);
+            _notifyIcon.ShowBalloonTip(3000, title, detail, blocked ? ToolTipIcon.Warning : ToolTipIcon.Info);
         }
     }
 
@@ -174,7 +183,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         else
         {
-            foreach (var session in _lastStatus.Sessions.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase))
+            // Blocked sessions go first, because they can't get any further without you.
+            var sessions = _lastStatus.Sessions
+                .OrderByDescending(s => s.Status == SessionStatus.Blocked)
+                .ThenBy(s => s.Title, StringComparer.OrdinalIgnoreCase);
+            foreach (var session in sessions)
             {
                 // A single & in a menu item underlines the next letter instead of showing.
                 var item = new ToolStripMenuItem(DescribeSession(session).Replace("&", "&&"))
@@ -226,6 +239,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _settings.Save();
         };
         menu.Items.Add(flash);
+
+        var blocked = new ToolStripMenuItem(Strings.MenuShowBlocked)
+        {
+            Checked = _settings.ShowBlocked,
+            CheckOnClick = true,
+        };
+        blocked.Click += (_, _) =>
+        {
+            _settings.ShowBlocked = blocked.Checked;
+            _settings.Save();
+            _aggregator.SeparateBlocked = blocked.Checked;
+            Refresh();
+        };
+        menu.Items.Add(blocked);
 
         var log = new ToolStripMenuItem(Strings.MenuOpenLog) { Enabled = File.Exists(Problems.Log?.FilePath) };
         log.Click += (_, _) => OpenLog();
@@ -338,26 +365,28 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         bool needsYou = _lastNeedsYou.Contains(SessionKey(session));
 
-        var glyph = needsYou
-            ? "★"                                  // ready and unseen
-            : session.Status switch
-            {
-                SessionStatus.AwaitingInput => "✓", // done, already seen / stale
-                SessionStatus.Working => "…",        // working
-                SessionStatus.Error => "!",
-                _ => "·",
-            };
+        var glyph = session.Status == SessionStatus.Blocked
+            ? "⚠"                                  // blocked, seen or not
+            : needsYou
+                ? "★"                              // ready and unseen
+                : session.Status switch
+                {
+                    SessionStatus.AwaitingInput => "✓", // done, already seen / stale
+                    SessionStatus.Working => "…",        // working
+                    SessionStatus.Error => "!",
+                    _ => "·",
+                };
 
-        var state = needsYou
-            ? Strings.StateReady
-            : session.Status switch
-            {
-                SessionStatus.AwaitingInput => Strings.StateWaitingSeen,
-                SessionStatus.Working => Strings.StateWorking,
-                SessionStatus.Idle => Strings.StateIdle,
-                SessionStatus.Error => Strings.StateError,
-                _ => Strings.StateUnknown,
-            };
+        var state = session.Status switch
+        {
+            SessionStatus.Blocked => needsYou ? Strings.StateBlocked : Strings.StateBlockedSeen,
+            _ when needsYou => Strings.StateReady,
+            SessionStatus.AwaitingInput => Strings.StateWaitingSeen,
+            SessionStatus.Working => Strings.StateWorking,
+            SessionStatus.Idle => Strings.StateIdle,
+            SessionStatus.Error => Strings.StateError,
+            _ => Strings.StateUnknown,
+        };
 
         var detail = string.IsNullOrEmpty(session.Detail) ? "" : string.Format(Strings.SessionLineDetail, session.Detail);
         var origin = string.IsNullOrEmpty(session.Origin) ? "" : string.Format(Strings.SessionLineOrigin, session.Origin);

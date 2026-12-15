@@ -43,6 +43,12 @@ public class AppSettingsTests : IDisposable
 
         Assert.True(AppSettings.Load(_path).FlashOnReady);
         Assert.False(AppSettings.Load(_path).NotifyOnReady);
+        Assert.True(AppSettings.Load(_path).ShowBlocked);
+
+        settings.ShowBlocked = false;
+        settings.Save();
+
+        Assert.False(AppSettings.Load(_path).ShowBlocked);
     }
 
     [Fact]
@@ -55,6 +61,7 @@ public class AppSettingsTests : IDisposable
 
         Assert.False(settings.FlashOnReady);
         Assert.True(settings.NotifyOnReady);
+        Assert.True(settings.ShowBlocked);
     }
 
     [Fact]

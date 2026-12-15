@@ -41,6 +41,7 @@ try
         ["sessionId"] = sessionId,
         ["event"] = evt,
         ["message"] = GetString(root, "message"),
+        ["notificationType"] = GetString(root, "notification_type"),
         ["cwd"] = GetString(root, "cwd"),
         ["timestamp"] = DateTimeOffset.UtcNow.ToString("o"),
     };

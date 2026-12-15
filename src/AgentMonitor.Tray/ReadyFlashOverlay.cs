@@ -1,11 +1,12 @@
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using AgentMonitor.Core.Status;
 
 namespace AgentMonitor.Tray;
 
 /// <summary>
-/// A brief, click-through green circle that appears in the top-right corner of the
-/// active monitor when a session becomes ready — the same green as the tray icon,
+/// A brief, click-through circle that appears in the top-right corner of the active
+/// monitor when a session becomes ready — the same green or red as the tray icon,
 /// scaled up to catch your eye. It never takes focus, passes clicks through to
 /// whatever is beneath it, and fades itself away after about five seconds.
 /// </summary>
@@ -17,19 +18,21 @@ internal sealed class ReadyFlashOverlay : IDisposable
     private FlashForm? _current;
 
     /// <summary>Shows (or restarts) the flash on whichever monitor is active now.</summary>
-    public void Flash()
+    /// <param name="color">The tray state to match, which is Green or Red</param>
+    public void Flash(TrayColor color)
     {
         var bounds = TopRight(ActiveScreen().WorkingArea);
 
         if (_current is { IsDisposed: false })
         {
-            _current.Restart(bounds);
+            // A blocked session still needs you, so a finish mustn't turn its flash green.
+            _current.Restart(bounds, _current.State == TrayColor.Red ? TrayColor.Red : color);
             return;
         }
 
         _current = new FlashForm();
         _current.FormClosed += (_, _) => _current = null;
-        _current.Restart(bounds);
+        _current.Restart(bounds, color);
     }
 
     private static Rectangle TopRight(Rectangle workingArea) => new(
@@ -62,8 +65,6 @@ internal sealed class ReadyFlashOverlay : IDisposable
         private const int WS_EX_TOOLWINDOW = 0x00000080;    // stays out of Alt+Tab
         private const int WS_EX_NOACTIVATE = 0x08000000;    // never steals focus
 
-        private static readonly Color TrayGreen = Color.FromArgb(40, 180, 80); // matches the tray icon
-
         private const double PeakOpacity = 0.9;
         private const int StepMs = 40;
         private const int HoldMs = 4300;   // fully visible, then...
@@ -71,6 +72,10 @@ internal sealed class ReadyFlashOverlay : IDisposable
 
         private readonly System.Windows.Forms.Timer _timer;
         private int _elapsed;
+        private TrayColor _color = TrayColor.Green;
+
+        /// <summary>The tray state the circle matches.</summary>
+        public TrayColor State => _color;
 
         public FlashForm()
         {
@@ -79,7 +84,7 @@ internal sealed class ReadyFlashOverlay : IDisposable
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
             DoubleBuffered = true;
-            BackColor = TrayGreen;
+            BackColor = TrayIconRenderer.FillFor(_color);
             Opacity = PeakOpacity;
 
             _timer = new System.Windows.Forms.Timer { Interval = StepMs };
@@ -87,8 +92,14 @@ internal sealed class ReadyFlashOverlay : IDisposable
         }
 
         /// <summary>Positions the circle and (re)starts its show-then-fade cycle.</summary>
-        public void Restart(Rectangle bounds)
+        /// <param name="bounds">Where to put it</param>
+        /// <param name="color">The tray state to match</param>
+        public void Restart(Rectangle bounds, TrayColor color)
         {
+            _color = color;
+            BackColor = TrayIconRenderer.FillFor(color);
+            Invalidate();
+
             Bounds = bounds;
             _elapsed = 0;
             Opacity = PeakOpacity;
@@ -134,7 +145,7 @@ internal sealed class ReadyFlashOverlay : IDisposable
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            // Clip the window to a circle so its corners don't paint as a green square.
+            // Clip the window to a circle so its corners don't paint as a coloured square.
             using var path = new GraphicsPath();
             path.AddEllipse(0, 0, ClientSize.Width, ClientSize.Height);
             Region = new Region(path);
@@ -147,7 +158,7 @@ internal sealed class ReadyFlashOverlay : IDisposable
 
             var rect = new Rectangle(3, 3, ClientSize.Width - 6, ClientSize.Height - 6);
 
-            using var fill = new SolidBrush(TrayGreen);
+            using var fill = new SolidBrush(TrayIconRenderer.FillFor(_color));
             g.FillEllipse(fill, rect);
 
             using var ring = new Pen(Color.FromArgb(90, 0, 0, 0), 3f);
@@ -155,6 +166,8 @@ internal sealed class ReadyFlashOverlay : IDisposable
 
             using var gloss = new SolidBrush(Color.FromArgb(80, 255, 255, 255));
             g.FillEllipse(gloss, rect.Width / 4, rect.Height / 6, rect.Width / 3, rect.Height / 5);
+
+            if (_color == TrayColor.Red) TrayIconRenderer.DrawBlockedMark(g, rect);
         }
 
         protected override void Dispose(bool disposing)

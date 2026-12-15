@@ -15,13 +15,13 @@ namespace AgentMonitor.Providers.Codex.Internal;
 /// <list type="bullet">
 ///   <item><c>task_complete</c> — the turn finished → awaiting you.</item>
 ///   <item><c>turn_aborted</c> — you stopped it → idle, or it hit its budget → awaiting you.</item>
-///   <item>an <c>*approval*</c> request — Codex is blocked on you → awaiting you.</item>
-///   <item>a tool call that needs your approval and has no result yet → awaiting you.</item>
+///   <item>an <c>*approval*</c> request — Codex is blocked on you → blocked.</item>
+///   <item>a tool call that needs your approval and has no result yet → blocked.</item>
 ///   <item><c>task_started</c> (no completion yet) or recent writes → working.</item>
 /// </list>
 /// Current versions of Codex don't log approval requests themselves, only the tool calls
-/// that lead to them. Nothing is logged when you approve one either, so it reads as awaiting
-/// you until the call has a result.
+/// that lead to them. Nothing is logged when you approve one either, so it reads as blocked
+/// until the call has a result.
 /// </summary>
 internal sealed partial class RolloutStatusReader
 {
@@ -94,13 +94,13 @@ internal sealed partial class RolloutStatusReader
 
         if (lastEvent is not null && lastEvent.Type.Contains("approval", StringComparison.OrdinalIgnoreCase))
         {
-            return (SessionStatus.AwaitingInput, Strings.DetailNeedsApproval, eventTime);
+            return (SessionStatus.Blocked, Strings.DetailNeedsApproval, eventTime);
         }
 
         if (state.Approvals.Count > 0 && state.Reviewer is null or "user")
         {
             var asked = state.Approvals.Values.Min();
-            if (DateTimeOffset.UtcNow - asked >= ApprovalDelay) return (SessionStatus.AwaitingInput, Strings.DetailNeedsApproval, asked);
+            if (DateTimeOffset.UtcNow - asked >= ApprovalDelay) return (SessionStatus.Blocked, Strings.DetailNeedsApproval, asked);
         }
 
         var lastActivity = state.LastRecord ?? lastWrite;

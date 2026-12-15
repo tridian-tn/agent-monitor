@@ -7,7 +7,8 @@ It works with Claude Code and Codex, including the CLI and desktop app of each.
 
 | Icon | Meaning |
 |---|---|
-| 🟢 Green | A session has finished or needs your input, and you haven't looked at it yet. |
+| 🔴 Red, with a **!** | A session is stuck partway through a task until you approve something or answer a question, and you haven't looked at it yet. |
+| 🟢 Green | A session has finished, and you haven't looked at it yet. |
 | 🟠 Amber | At least one session is working, and none is waiting for you. |
 | ⚪ Grey | Nothing needs you. Sessions are idle or already seen, or nothing is running. |
 
@@ -31,8 +32,9 @@ at a time, so starting it again does nothing.
 
 ## Usage
 
-The menu lists recently active sessions and marks the ones waiting for you with a ★.
-Sessions that aren't working and haven't updated in 30 minutes are left off the list.
+The menu lists recently active sessions. Blocked sessions come first and are marked with
+a ⚠, and finished ones you haven't looked at are marked with a ★. Sessions that aren't
+working or blocked, and haven't updated in 30 minutes, are left off the list.
 
 Click a session in the menu, or its notification, to bring its window to the front. For
 the Claude and Codex desktop apps, this also switches to the session. In a terminal with
@@ -43,15 +45,16 @@ they're in.
 Windows doesn't say which notification was clicked. If you click one when several sessions
 have notified you in the last 30 seconds, the menu opens so you can choose.
 
-A session stops counting as waiting for you, and stops turning the icon green, when
-one of these happens:
+A session stops counting as waiting for you, and stops turning the icon red or green,
+when one of these happens:
 
 - You open it from the menu or its notification.
 - You focus the session's window. This only works if the window has a single session,
   because Windows can't tell which tab you're looking at. A terminal or Claude desktop
-  window with several sessions stays green, and so do Codex sessions.
+  window with several sessions stays red or green, and so do Codex sessions.
 - The session starts working again or exits.
-- Five minutes pass.
+- Five minutes pass. This doesn't apply to blocked sessions, because they can't get any
+  further until you do something.
 
 ### Precise mode (Claude Code only)
 
@@ -72,14 +75,25 @@ If `settings.json` isn't valid JSON, the app shows an error and leaves the file 
 
 Codex doesn't need this, because its logs already record when turns start and finish.
 
+### What counts as blocked
+
+A session is blocked when it's stopped partway through a task to wait for you:
+
+- **Claude Code:** it's asking for permission to use a tool, or asking you a question.
+  With older versions of Claude Code, this needs precise mode, and without it these
+  sessions show as finished.
+- **Codex:** it's asking you to approve a command or give it more access. Blocked Codex
+  sessions drop off the list after four hours, rather than the usual 15 minutes, because
+  there's no way to tell whether they're still open.
+
 ### Codex approvals
 
-The icon turns green about three seconds after Codex asks you to approve a command or give
+The icon turns red about three seconds after Codex asks you to approve a command or give
 it more access. There are a few limits:
 
-- After you approve a command, the session can still show as waiting until the command first
+- After you approve a command, the session can still show as blocked until the command first
   reports back. That took about 10 seconds when we tried it.
-- A command you've already allowed can show as waiting while it runs.
+- A command you've already allowed can show as blocked while it runs.
 - Other requests, such as for MCP tools or network access, might still show as working.
 
 ### Menu options
@@ -87,7 +101,8 @@ it more access. There are a few limits:
 | Option | Default | What it does |
 |---|---|---|
 | **Notify when ready** | On | Shows a notification when a session starts waiting for you. |
-| **Flash green circle when ready** | On | Shows a large green circle in the top-right corner of the active monitor for about five seconds when a session starts waiting for you. |
+| **Flash a circle when ready** | On | Shows a large circle in the top-right corner of the active monitor for about five seconds when a session starts waiting for you. It's red if the session is blocked, and green if it's finished. |
+| **Show blocked sessions in red** | On | Tells blocked sessions apart from finished ones. Untick it to have them show as finished, as they used to. |
 | **Start with Windows** | Off | Starts the app when you sign in. |
 
 ### If something looks wrong
@@ -175,7 +190,7 @@ it's used whether or not hooks are installed:
 | `status` | Result |
 |---|---|
 | `busy` | Working |
-| `waiting` | Awaiting you, with the reason from `waitingFor` |
+| `waiting` | Blocked, with the reason from `waitingFor` |
 | `idle` | Awaiting you (finished), or idle if the session hasn't had a turn yet |
 | `shell` | As `idle`, but a background command is still running |
 
@@ -212,10 +227,14 @@ per session to `agent-monitor/status/` under the Claude config directory.
 |---|---|
 | `UserPromptSubmit` | Working |
 | `Stop` | Awaiting you (finished) |
-| `Notification` | Awaiting you (permission request or idle) |
+| `Notification` | Blocked if `notification_type` is `permission_prompt`, `elicitation_dialog` or `elicitation_url_dialog`, otherwise awaiting you |
 | `SessionEnd` | Status file deleted |
 
 There are no per-tool hooks, so the overhead stays low.
+
+Claude Code also sends a `Notification` with `idle_prompt` a minute after a turn finishes
+if you haven't typed, which is why the type matters. Older versions don't send a type, and
+those notifications count as awaiting you.
 
 `SessionEnd` doesn't always run, for example if a session is killed. When the app starts,
 it deletes status files that are over a week old, unless their session is still open.
@@ -225,7 +244,7 @@ If the transcript has an assistant record from more than 2 seconds after a `Stop
 working. Sessions with no status file use the transcript rules above.
 
 A registry record can also carry an explicit `tempo` (`active`, `idle` or `blocked`),
-as daemon-backed sessions do. This takes priority over everything else.
+as daemon-backed sessions do, and `blocked` reads as blocked. This takes priority over everything else.
 
 `RegistryStatusInterpreter`, `HookStatusInterpreter` and `HeuristicStatusInterpreter`
 implement this logic behind `ISessionStatusInterpreter`.
@@ -244,8 +263,8 @@ record turn events explicitly. Only the last turn-lifecycle event counts: `task_
 | The last turn-lifecycle event is `task_complete` | Awaiting you (finished) |
 | The last turn-lifecycle event is `turn_aborted`, because it hit its budget limit | Awaiting you |
 | The last turn-lifecycle event is `turn_aborted`, for any other reason | Idle (interrupted) |
-| The last turn-lifecycle event is an approval request | Awaiting you (needs approval) |
-| A tool call that needs your approval was made at least 3 seconds ago and has no result | Awaiting you (needs approval) |
+| The last turn-lifecycle event is an approval request | Blocked (needs approval) |
+| A tool call that needs your approval was made at least 3 seconds ago and has no result | Blocked (needs approval) |
 | The last turn-lifecycle event is `task_started`, or there's a record from the last 6 seconds | Working |
 | Anything else | Unknown |
 
@@ -282,18 +301,20 @@ are old ones that Codex has compressed to `.jsonl.zst`.
 
 Codex has no per-session process registry, which has two consequences:
 
-- A session is only listed if it was active in the last 15 minutes and a `codex` process
-  is running. Idle sessions drop off the list after that, even if they're still open.
-- Sessions have no process ID, so focusing a window can't clear their green status.
+- A session is only listed if it was active in the last 15 minutes, or blocked in the last
+  four hours, and a `codex` process is running. Other sessions drop off the list after
+  that, even if they're still open.
+- Sessions have no process ID, so focusing a window can't clear their red or green status.
 
 ## Choosing the icon colour
 
 Providers report each session's raw status. `AttentionTracker` lives in the tray app,
 because it depends on window focus and elapsed time, and it picks the colour:
 
-- **Green:** a session is `AwaitingInput`, started waiting less than 5 minutes ago, and
-  hasn't been acknowledged.
-- **Amber:** no session qualifies for green, and at least one is `Working`.
+- **Red:** a session is `Blocked` and hasn't been acknowledged. There's no time limit.
+- **Green:** no session qualifies for red, and a session is `AwaitingInput`, started
+  waiting less than 5 minutes ago, and hasn't been acknowledged.
+- **Amber:** no session qualifies for red or green, and at least one is `Working`.
 - **Grey:** everything else.
 
 A session counts as acknowledged when the foreground window's process is on the same
@@ -301,6 +322,12 @@ parent/child chain as the session's process, and no other session is on that cha
 Windows exposes no per-tab signal, so a window hosting several sessions can't acknowledge
 any of them. If it could, a background tab finishing would be cleared just because the
 app happened to be in front. See `ForegroundWindow`.
+
+A session that goes between `Blocked` and `AwaitingInput` without being seen to work in
+between is treated as news, and notifies you again even if you'd acknowledged it.
+
+The aggregator keeps `Blocked` sessions in the list however long ago they stopped, as it
+does for `Working` ones.
 
 ## Adding a provider
 

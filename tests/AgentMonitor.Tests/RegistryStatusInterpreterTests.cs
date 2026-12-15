@@ -54,9 +54,9 @@ public class RegistryStatusInterpreterTests : IDisposable
     }
 
     [Fact]
-    public void Waiting_is_awaiting_you_with_the_reason()
+    public void Waiting_is_blocked_with_the_reason()
         => Assert.Equal(
-            (SessionStatus.AwaitingInput, "permission prompt", Updated),
+            (SessionStatus.Blocked, "permission prompt", Updated),
             Interpret("\"status\":\"waiting\",\"waitingFor\":\"permission prompt\""));
 
     [Theory]
@@ -95,7 +95,7 @@ public class RegistryStatusInterpreterTests : IDisposable
     [Fact]
     public void Tempo_wins_over_status()
         => Assert.Equal(
-            SessionStatus.AwaitingInput,
+            SessionStatus.Blocked,
             Interpret("\"status\":\"busy\",\"tempo\":\"blocked\"").Status);
 
     [Theory]

@@ -193,13 +193,13 @@ public class CodexRolloutTests : IDisposable
     }
 
     [Fact]
-    public void Approval_request_reads_as_awaiting()
+    public void Approval_request_reads_as_blocked()
     {
         var path = Write(Event("task_started") + "\n" + Event("exec_approval_request") + "\n",
             DateTime.UtcNow.AddMinutes(-2));
 
         var (status, detail, _) = _reader.Read(path, Window);
-        Assert.Equal(SessionStatus.AwaitingInput, status);
+        Assert.Equal(SessionStatus.Blocked, status);
         Assert.Equal("needs approval", detail);
     }
 
@@ -238,20 +238,20 @@ public class CodexRolloutTests : IDisposable
     [Theory]
     [InlineData(EscalatedScript)]
     [InlineData(PermissionsScript)]
-    public void Unanswered_approval_reads_as_awaiting_until_its_result(string input)
+    public void Unanswered_approval_reads_as_blocked_until_its_result(string input)
     {
         var start = DateTimeOffset.UtcNow.AddSeconds(-20);
         var path = WriteFrom(
             start, Event("task_started"), TurnContext("user"), ScriptCall("a", input), Event("token_count"));
 
         var (status, detail, lastActivity) = _reader.Read(path, Window);
-        Assert.Equal(SessionStatus.AwaitingInput, status);
+        Assert.Equal(SessionStatus.Blocked, status);
         Assert.Equal("needs approval", detail);
         Assert.Equal(start.AddMilliseconds(200), lastActivity);
 
         // Another call's result doesn't answer it.
         File.AppendAllText(path, At(DateTimeOffset.UtcNow, Output("b")) + "\n");
-        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+        Assert.Equal(SessionStatus.Blocked, _reader.Read(path, Window).Status);
 
         File.AppendAllText(path, At(DateTimeOffset.UtcNow, Output("a")) + "\n");
         Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
@@ -265,7 +265,7 @@ public class CodexRolloutTests : IDisposable
     {
         var path = WriteFrom(
             DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), FunctionCall("a", name, arguments));
-        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+        Assert.Equal(SessionStatus.Blocked, _reader.Read(path, Window).Status);
 
         File.AppendAllText(path, At(DateTimeOffset.UtcNow, Output("a", "function_call_output")) + "\n");
         Assert.Equal(SessionStatus.Working, _reader.Read(path, Window).Status);
@@ -338,7 +338,7 @@ public class CodexRolloutTests : IDisposable
         var path = WriteFrom(
             DateTimeOffset.UtcNow.AddSeconds(-20), Event("task_started"), ScriptCall("a", input));
 
-        Assert.Equal(SessionStatus.AwaitingInput, _reader.Read(path, Window).Status);
+        Assert.Equal(SessionStatus.Blocked, _reader.Read(path, Window).Status);
     }
 
     [Theory]

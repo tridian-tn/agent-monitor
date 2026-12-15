@@ -32,7 +32,20 @@ internal sealed class TranscriptStatusReader
     // What was found in each transcript last time, for when it hasn't changed since.
     private readonly Dictionary<string, LastRead> _lastReads = new();
 
-    private sealed record LastRead(long Length, DateTime WriteTime, string? StopReason, DateTimeOffset? Timestamp);
+    /// <summary>What was found in a transcript.</summary>
+    /// <param name="Length">The file's length when it was read</param>
+    /// <param name="WriteTime">The file's write time when it was read</param>
+    /// <param name="Found">What the records said</param>
+    private sealed record LastRead(long Length, DateTime WriteTime, Records Found);
+
+    /// <summary>What the end of a transcript says.</summary>
+    /// <param name="StopReason">The last assistant record's stop reason</param>
+    /// <param name="AssistantTime">The last assistant record's timestamp</param>
+    /// <param name="TurnTime">The timestamp of the last user or assistant record</param>
+    private sealed record Records(string? StopReason, DateTimeOffset? AssistantTime, DateTimeOffset? TurnTime)
+    {
+        public static readonly Records None = new(null, null, null);
+    }
 
     public (SessionStatus Status, string? Detail, DateTimeOffset? LastActivity) Read(
         string path, TimeSpan workingWindow, TimeSpan idleThreshold)
@@ -48,7 +61,8 @@ internal sealed class TranscriptStatusReader
         }
 
         TimeSpan age = DateTimeOffset.UtcNow - lastWrite;
-        var (lastAssistantStop, lastAssistantTime) = ReadLastAssistant(path);
+        var found = ReadEnd(path);
+        var (lastAssistantStop, lastAssistantTime) = (found.StopReason, found.AssistantTime);
 
         // A finished turn is the unambiguous "awaiting you" signal. Date it by the
         // assistant turn itself, not the file's write time: merely opening an old
@@ -74,14 +88,22 @@ internal sealed class TranscriptStatusReader
     /// <summary>Reads when the most recent assistant record was written.</summary>
     /// <param name="path">The transcript to read</param>
     /// <returns>The record's own timestamp, or null if there's no dated assistant record</returns>
-    public DateTimeOffset? ReadLastAssistantTime(string path) => ReadLastAssistant(path).Timestamp;
+    public DateTimeOffset? ReadLastAssistantTime(string path) => ReadEnd(path).AssistantTime;
+
+    /// <summary>
+    /// Reads when the most recent user or assistant record was written. A user record comes
+    /// from a prompt, a tool's result, or you turning down or interrupting a tool.
+    /// </summary>
+    /// <param name="path">The transcript to read</param>
+    /// <returns>The record's own timestamp, or null if there's no dated record</returns>
+    public DateTimeOffset? ReadLastTurnRecordTime(string path) => ReadEnd(path).TurnTime;
 
     /// <summary>
     /// Finds the last assistant record, starting with the end of the file and reading
     /// further back if it isn't there, because a single record can be larger than the tail.
     /// If the file hasn't changed, or can't be read, the last answer is used again.
     /// </summary>
-    private (string? StopReason, DateTimeOffset? Timestamp) ReadLastAssistant(string path)
+    private Records ReadEnd(string path)
     {
         var last = _lastReads.GetValueOrDefault(path);
         try
@@ -93,28 +115,28 @@ internal sealed class TranscriptStatusReader
 
             if (last is null || last.Length != length || last.WriteTime != writeTime)
             {
-                var (stopReason, timestamp) = FindLastAssistant(fs, length, path);
-                last = new LastRead(length, writeTime, stopReason, timestamp);
+                last = new LastRead(length, writeTime, FindLastAssistant(fs, length, path));
                 _lastReads[path] = last;
             }
 
-            return (last.StopReason, last.Timestamp);
+            return last.Found;
         }
         catch (Exception ex)
         {
             Problems.Report("claude/transcript-read", $"Couldn't read {path}", ex, mayBeTemporary: true);
-            return (last?.StopReason, last?.Timestamp);
+            return last?.Found ?? Records.None;
         }
     }
 
-    private static (string? StopReason, DateTimeOffset? Timestamp) FindLastAssistant(
-        FileStream fs, long length, string path)
+    private static Records FindLastAssistant(FileStream fs, long length, string path)
     {
         for (long window = TailBytes; ; window *= 4)
         {
             long start = Math.Max(0, length - window);
-            var (found, stopReason, timestamp) = ScanFrom(fs, start);
-            if (found) return (stopReason, timestamp);
+            var (foundAssistant, records) = ScanFrom(fs, start);
+
+            // Any user record after it is in the same stretch, so it's been seen too.
+            if (foundAssistant) return records;
             if (start > 0) continue;
 
             // Normal for a new session, but a long one should have had a reply by now.
@@ -123,38 +145,46 @@ internal sealed class TranscriptStatusReader
                 Problems.Report("claude/no-assistant", $"No assistant records found in {path}");
             }
 
-            return (null, null);
+            return records;
         }
     }
 
-    private static (bool Found, string? StopReason, DateTimeOffset? Timestamp) ScanFrom(
-        FileStream fs, long start)
+    private static (bool FoundAssistant, Records Records) ScanFrom(FileStream fs, long start)
     {
         fs.Seek(start, SeekOrigin.Begin);
         using var reader = new StreamReader(fs, Encoding.UTF8, leaveOpen: true);
 
-        (bool IsAssistant, string? StopReason, DateTimeOffset? Timestamp) last = (false, null, null);
+        bool foundAssistant = false;
+        var records = Records.None;
         string? line;
         while ((line = reader.ReadLine()) is not null)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
 
-            var parsed = ParseAssistant(line);
-            if (parsed.IsAssistant) last = parsed;
+            var (type, stopReason, timestamp) = ParseRecord(line);
+            if (type == "assistant")
+            {
+                foundAssistant = true;
+                records = records with { StopReason = stopReason, AssistantTime = timestamp };
+            }
+
+            if (type is "assistant" or "user" && timestamp is not null) records = records with { TurnTime = timestamp };
         }
 
-        return last;
+        return (foundAssistant, records);
     }
 
-    private static (bool IsAssistant, string? StopReason, DateTimeOffset? Timestamp) ParseAssistant(string line)
+    private static (string? Type, string? StopReason, DateTimeOffset? Timestamp) ParseRecord(string line)
     {
         try
         {
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
 
-            if (!root.TryGetProperty("type", out var type) || type.GetString() != "assistant")
-                return (false, null, null);
+            var type = root.TryGetProperty("type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String
+                ? typeValue.GetString()
+                : null;
+            if (type is not ("assistant" or "user")) return (null, null, null);
 
             DateTimeOffset? timestamp = null;
             if (root.TryGetProperty("timestamp", out var ts)
@@ -164,20 +194,22 @@ internal sealed class TranscriptStatusReader
                 timestamp = parsedTs.ToUniversalTime();
             }
 
-            if (root.TryGetProperty("message", out var message)
+            if (type == "assistant"
+                && root.TryGetProperty("message", out var message)
                 && message.ValueKind == JsonValueKind.Object
-                && message.TryGetProperty("stop_reason", out var stop))
+                && message.TryGetProperty("stop_reason", out var stop)
+                && stop.ValueKind == JsonValueKind.String)
             {
-                return (true, stop.GetString(), timestamp);
+                return (type, stop.GetString(), timestamp);
             }
 
-            return (true, null, timestamp);
+            return (type, null, timestamp);
         }
         catch
         {
             // A partial first line (we seeked into the middle of the file) or any
             // non-JSON line: ignore it.
-            return (false, null, null);
+            return (null, null, null);
         }
     }
 }

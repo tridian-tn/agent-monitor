@@ -12,6 +12,9 @@ public enum TrayColor
     /// <summary>A session recently became ready and you haven't looked yet. The ping.</summary>
     Green,
 
-    /// <summary>Reserved: nothing running (only used if "not running" is shown distinctly).</summary>
+    /// <summary>
+    /// A session is blocked partway through a turn, waiting for an approval or an answer, and
+    /// you haven't looked yet.
+    /// </summary>
     Red,
 }
