@@ -15,6 +15,9 @@ internal sealed class AppSettings
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "AgentMonitor", "settings.json");
 
+    /// <summary>Ask GitHub once a day whether there's a newer release.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     /// <summary>Flash a circle on the active monitor when a session becomes ready.</summary>
     public bool FlashOnReady { get; set; } = true;
 
@@ -26,6 +29,9 @@ internal sealed class AppSettings
     /// it's off, blocked sessions show as finished.
     /// </summary>
     public bool ShowBlocked { get; set; } = true;
+
+    /// <summary>The newest version you've been notified about, so each one is only announced once.</summary>
+    public string? AnnouncedVersion { get; set; }
 
     /// <summary>Where this instance loads from and saves to. Not itself persisted.</summary>
     [JsonIgnore]

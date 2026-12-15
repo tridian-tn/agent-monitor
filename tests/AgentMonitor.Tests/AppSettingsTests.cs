@@ -23,6 +23,8 @@ public class AppSettingsTests : IDisposable
         var settings = AppSettings.Load(_path);
 
         Assert.True(settings.FlashOnReady); // on out of the box
+        Assert.True(settings.CheckForUpdates);
+        Assert.Null(settings.AnnouncedVersion);
         Assert.Equal(_path, settings.FilePath);
     }
 
@@ -39,10 +41,14 @@ public class AppSettingsTests : IDisposable
 
         settings.FlashOnReady = true;
         settings.NotifyOnReady = false;
+        settings.CheckForUpdates = false;
+        settings.AnnouncedVersion = "1.2.0";
         settings.Save();
 
         Assert.True(AppSettings.Load(_path).FlashOnReady);
         Assert.False(AppSettings.Load(_path).NotifyOnReady);
+        Assert.False(AppSettings.Load(_path).CheckForUpdates);
+        Assert.Equal("1.2.0", AppSettings.Load(_path).AnnouncedVersion);
         Assert.True(AppSettings.Load(_path).ShowBlocked);
 
         settings.ShowBlocked = false;
@@ -62,6 +68,7 @@ public class AppSettingsTests : IDisposable
         Assert.False(settings.FlashOnReady);
         Assert.True(settings.NotifyOnReady);
         Assert.True(settings.ShowBlocked);
+        Assert.True(settings.CheckForUpdates);
     }
 
     [Fact]

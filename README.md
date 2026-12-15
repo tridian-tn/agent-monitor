@@ -104,6 +104,7 @@ it more access. There are a few limits:
 | **Flash a circle when ready** | On | Shows a large circle in the top-right corner of the active monitor for about five seconds when a session starts waiting for you. It's red if the session is blocked, and green if it's finished. |
 | **Show blocked sessions in red** | On | Tells blocked sessions apart from finished ones. Untick it to have them show as finished, as they used to. |
 | **Start with Windows** | Off | Starts the app when you sign in. |
+| **Check for new versions** | On | Asks GitHub for the latest release when the app starts and once a day after that. If there's a newer one, the menu shows **Version X is available**, which opens its page, and you get one notification about it. Nothing about you or your sessions is sent. |
 
 ### If something looks wrong
 

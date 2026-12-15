@@ -100,6 +100,10 @@
     <value>Could not open the log:</value>
     <comment>Followed by a new line and the error.</comment>
   </data>
+  <data name="ErrorOpenReleasePage" xml:space="preserve">
+    <value>Couldn't open the page for the new version.</value>
+    <comment>Followed by a new line and the error.</comment>
+  </data>
   <data name="ErrorUpdateHooks" xml:space="preserve">
     <value>Could not update hooks:</value>
     <comment>Followed by a new line and the error.</comment>
@@ -135,6 +139,10 @@
   </data>
   <data name="MenuAbout" xml:space="preserve">
     <value>About…</value>
+  </data>
+  <data name="MenuCheckForUpdates" xml:space="preserve">
+    <value>Check for new versions</value>
+    <comment>A tickbox. When it's ticked, the app asks GitHub once a day whether there's a newer release.</comment>
   </data>
   <data name="MenuChecking" xml:space="preserve">
     <value>Checking sessions…</value>
@@ -180,6 +188,10 @@
   <data name="MenuSummary" xml:space="preserve">
     <value>{0} — {1}</value>
     <comment>The menu heading. {0} is the icon's colour and {1} the summary of sessions.</comment>
+  </data>
+  <data name="MenuUpdateAvailable" xml:space="preserve">
+    <value>Version {0} is available</value>
+    <comment>Opens the new version's page. {0} is its version number, such as 1.2.0.</comment>
   </data>
   <data name="NotifyNoDetail" xml:space="preserve">
     <value>is ready for you</value>
@@ -259,6 +271,14 @@
   <data name="TrayTooltip" xml:space="preserve">
     <value>{0}: {1}</value>
     <comment>The tray icon's tooltip. {0} is its colour and {1} the summary of sessions.</comment>
+  </data>
+  <data name="UpdateNotifyText" xml:space="preserve">
+    <value>Click to open its download page.</value>
+    <comment>The text of the notification about a new version.</comment>
+  </data>
+  <data name="UpdateNotifyTitle" xml:space="preserve">
+    <value>Agent Monitor {0} is available</value>
+    <comment>A notification's title. {0} is the new version number, such as 1.2.0.</comment>
   </data>
   <data name="VersionUnknown" xml:space="preserve">
     <value>unknown</value>

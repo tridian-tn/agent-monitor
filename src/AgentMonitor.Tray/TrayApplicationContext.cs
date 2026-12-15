@@ -31,6 +31,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private HashSet<string> _lastNeedsYou = new();
     private readonly NotifiedSessions _notified = new();
 
+    // A day between checks once one has worked, and an hour after one fails, since the
+    // network might not have been up yet when the app started with Windows.
+    private static readonly TimeSpan UpdateCheckGap = TimeSpan.FromDays(1);
+    private static readonly TimeSpan UpdateRetryGap = TimeSpan.FromHours(1);
+
+    private readonly HttpClient _http = UpdateChecker.CreateClient();
+    private readonly UpdateChecker _updates;
+    private readonly System.Windows.Forms.Timer _updateTimer;
+    private DateTimeOffset _nextUpdateCheck = DateTimeOffset.MinValue;
+    private bool _isCheckingForUpdate;
+    private Release? _newRelease;
+
+    // Set while the last notification shown was about a new version, so a click opens its page.
+    private Release? _notifiedRelease;
+
     private sealed record PollResult(
         AggregateStatus Status,
         TrayColor Color,
@@ -61,7 +76,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             RebuildMenu();
             e.Cancel = false; // it starts out true if the menu was empty
         };
-        _notifyIcon.BalloonTipClicked += (_, _) => OpenNotified();
+        _notifyIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (_notifiedRelease is not null) OpenReleasePage(_notifiedRelease);
+            else OpenNotified();
+        };
 
         // Results come back to this thread through the synchronisation context, which the
         // menu above will have set up.
@@ -71,7 +90,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _timer.Tick += (_, _) => _ = _poller.TickAsync();
         _timer.Start();
 
+        _updates = new UpdateChecker(_http);
+        // Ticks as often as a retry could be due. The check itself works out whether it's time.
+        _updateTimer = new System.Windows.Forms.Timer { Interval = (int)UpdateRetryGap.TotalMilliseconds };
+        _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync();
+        _updateTimer.Start();
+
         Refresh();
+        _ = CheckForUpdateAsync();
     }
 
     private void Refresh() => _ = _poller.RefreshAsync();
@@ -110,6 +136,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         foreach (var session in newlyReady)
         {
+            _notifiedRelease = null;
             bool blocked = session.Status == SessionStatus.Blocked;
             var title = string.Format(blocked ? Strings.NotifyTitleBlocked : Strings.NotifyTitle, session.Title);
             var detail = string.IsNullOrEmpty(session.Detail)
@@ -156,7 +183,75 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _notified.Clear();
+        _notifiedRelease = null;
         _notifyIcon.ShowBalloonTip(3000, session.Title, Strings.OpenFailed, ToolTipIcon.Warning);
+    }
+
+    /// <summary>
+    /// Asks GitHub for the latest release, unless checking is turned off or it isn't time yet.
+    /// A failure is noted and tried again later, and leaves what the last check found.
+    /// </summary>
+    private async Task CheckForUpdateAsync()
+    {
+        if (!_settings.CheckForUpdates || _isCheckingForUpdate || DateTimeOffset.UtcNow < _nextUpdateCheck) return;
+
+        _isCheckingForUpdate = true;
+        try
+        {
+            var latest = await Task.Run(() => _updates.GetLatestAsync());
+            _nextUpdateCheck = DateTimeOffset.UtcNow + UpdateCheckGap;
+
+            _newRelease = latest is not null && UpdateChecker.IsNewer(latest, AboutForm.GetVersion()) ? latest : null;
+            if (_newRelease is not null && _settings.CheckForUpdates) AnnounceRelease(_newRelease);
+        }
+        catch (Exception ex)
+        {
+            // Offline, behind a proxy or rate-limited by GitHub, none of which is worth a fuss.
+            _nextUpdateCheck = DateTimeOffset.UtcNow + UpdateRetryGap;
+            Problems.Report("update", "Couldn't check for a new version", ex, mayBeTemporary: true);
+        }
+        finally
+        {
+            _isCheckingForUpdate = false;
+        }
+    }
+
+    /// <summary>Shows a notification about a new version, unless there's already been one for it.</summary>
+    private void AnnounceRelease(Release release)
+    {
+        var version = release.Version.ToString();
+        if (_settings.AnnouncedVersion == version) return;
+
+        _settings.AnnouncedVersion = version;
+        _settings.Save();
+
+        _notified.Clear();
+        _notifiedRelease = release;
+        _notifyIcon.ShowBalloonTip(5000, string.Format(Strings.UpdateNotifyTitle, version), Strings.UpdateNotifyText, ToolTipIcon.Info);
+    }
+
+    private static void OpenReleasePage(Release release)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                Strings.ErrorOpenReleasePage + "\n" + ex.Message,
+                Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void SetCheckForUpdates(bool enabled)
+    {
+        _settings.CheckForUpdates = enabled;
+        _settings.Save();
+
+        // Turning it back on checks straight away, rather than when the last check said to.
+        _nextUpdateCheck = DateTimeOffset.MinValue;
+        if (enabled) _ = CheckForUpdateAsync();
     }
 
     private static string SessionKey(AgentSession s) => $"{s.ProviderId}/{s.SessionId}";
@@ -254,6 +349,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         menu.Items.Add(blocked);
 
+        var updates = new ToolStripMenuItem(Strings.MenuCheckForUpdates)
+        {
+            Checked = _settings.CheckForUpdates,
+            CheckOnClick = true,
+        };
+        updates.Click += (_, _) => SetCheckForUpdates(updates.Checked);
+        menu.Items.Add(updates);
+
         var log = new ToolStripMenuItem(Strings.MenuOpenLog) { Enabled = File.Exists(Problems.Log?.FilePath) };
         log.Click += (_, _) => OpenLog();
         menu.Items.Add(log);
@@ -265,6 +368,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             form.ShowDialog();
         };
         menu.Items.Add(about);
+
+        if (_newRelease is { } release && _settings.CheckForUpdates)
+        {
+            var update = new ToolStripMenuItem(string.Format(Strings.MenuUpdateAvailable, release.Version));
+            update.Click += (_, _) => OpenReleasePage(release);
+            menu.Items.Add(update);
+        }
 
         menu.Items.Add(new ToolStripSeparator());
 
@@ -416,6 +526,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             _poller.Stop();
             _timer.Dispose();
+            _updateTimer.Dispose();
+            _http.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _renderer.Dispose();
