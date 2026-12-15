@@ -142,13 +142,35 @@ public class UpdateCheckerTests
         await Assert.ThrowsAsync<HttpRequestException>(() => new UpdateChecker(client).GetLatestAsync());
     }
 
+    [Fact]
+    public async Task GetLatestAsync_throws_when_GitHub_cant_be_reached()
+    {
+        var handler = new FakeHandler(HttpStatusCode.OK, ReleaseJson) { Failure = new HttpRequestException("No such host is known.") };
+        using var client = UpdateChecker.CreateClient(handler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => new UpdateChecker(client).GetLatestAsync());
+    }
+
+    [Fact]
+    public async Task GetLatestAsync_throws_for_a_page_that_isnt_JSON()
+    {
+        using var client = UpdateChecker.CreateClient(new FakeHandler(HttpStatusCode.OK, "<html>Sign in to the Wi-Fi</html>"));
+
+        await Assert.ThrowsAnyAsync<JsonException>(() => new UpdateChecker(client).GetLatestAsync());
+    }
+
     private sealed class FakeHandler(HttpStatusCode status, string body) : HttpMessageHandler
     {
         public List<HttpRequestMessage> Requests { get; } = new();
 
+        /// <summary>Thrown instead of answering, as when the network's down.</summary>
+        public Exception? Failure { get; init; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
+            if (Failure is not null) throw Failure;
+
             return Task.FromResult(new HttpResponseMessage(status)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),

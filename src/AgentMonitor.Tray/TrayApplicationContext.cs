@@ -41,10 +41,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _updateTimer;
     private DateTimeOffset _nextUpdateCheck = DateTimeOffset.MinValue;
     private bool _isCheckingForUpdate;
-    private Release? _newRelease;
 
-    // Set while the last notification shown was about a new version, so a click opens its page.
-    private Release? _notifiedRelease;
+    // About six hours of hourly retries. Fewer could just be a laptop that's offline for a bit.
+    private const int UpdateFailuresBeforeLogging = 6;
+    private int _updateFailures;
+    private Release? _newRelease;
 
     private sealed record PollResult(
         AggregateStatus Status,
@@ -76,11 +77,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             RebuildMenu();
             e.Cancel = false; // it starts out true if the menu was empty
         };
-        _notifyIcon.BalloonTipClicked += (_, _) =>
-        {
-            if (_notifiedRelease is not null) OpenReleasePage(_notifiedRelease);
-            else OpenNotified();
-        };
+        _notifyIcon.BalloonTipClicked += (_, _) => OpenNotified();
 
         // Results come back to this thread through the synchronisation context, which the
         // menu above will have set up.
@@ -136,7 +133,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         foreach (var session in newlyReady)
         {
-            _notifiedRelease = null;
             bool blocked = session.Status == SessionStatus.Blocked;
             var title = string.Format(blocked ? Strings.NotifyTitleBlocked : Strings.NotifyTitle, session.Title);
             var detail = string.IsNullOrEmpty(session.Detail)
@@ -149,19 +145,27 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Opens the session whose notification was clicked, or the menu if it could have been
-    /// one of several.
+    /// Opens the session or new version whose notification was clicked, or the menu if it
+    /// could have been one of several.
     /// </summary>
     private void OpenNotified()
     {
-        var sessions = _notified.FindClicked(DateTimeOffset.UtcNow);
-        if (sessions.Count == 1)
+        var now = DateTimeOffset.UtcNow;
+        var sessions = _notified.FindClicked(now);
+        var release = _notified.FindClickedRelease(now);
+
+        if (release is not null && sessions.Count == 0)
+        {
+            OpenReleasePage(release);
+        }
+        else if (release is null && sessions.Count == 1)
         {
             OpenSession(sessions[0]);
         }
-        else if (sessions.Count > 1)
+        else if (sessions.Count > 0)
         {
-            // Without the focus, the menu wouldn't close when you click somewhere else.
+            // The menu lists them all. Without the focus, it wouldn't close when you click
+            // somewhere else.
             var menu = _notifyIcon.ContextMenuStrip!;
             SessionWindow.Focus(menu.Handle);
             menu.Show(Cursor.Position);
@@ -183,7 +187,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _notified.Clear();
-        _notifiedRelease = null;
         _notifyIcon.ShowBalloonTip(3000, session.Title, Strings.OpenFailed, ToolTipIcon.Warning);
     }
 
@@ -200,15 +203,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             var latest = await Task.Run(() => _updates.GetLatestAsync());
             _nextUpdateCheck = DateTimeOffset.UtcNow + UpdateCheckGap;
+            _updateFailures = 0;
 
             _newRelease = latest is not null && UpdateChecker.IsNewer(latest, AboutForm.GetVersion()) ? latest : null;
             if (_newRelease is not null && _settings.CheckForUpdates) AnnounceRelease(_newRelease);
         }
         catch (Exception ex)
         {
-            // Offline, behind a proxy or rate-limited by GitHub, none of which is worth a fuss.
+            // Offline, behind a proxy or rate-limited by GitHub, none of which is worth a fuss
+            // at first. Still failing hours later, it might never work, so that's logged.
             _nextUpdateCheck = DateTimeOffset.UtcNow + UpdateRetryGap;
-            Problems.Report("update", "Couldn't check for a new version", ex, mayBeTemporary: true);
+            _updateFailures++;
+            Problems.Report(
+                "update", "Couldn't check for a new version", ex,
+                mayBeTemporary: _updateFailures < UpdateFailuresBeforeLogging);
         }
         finally
         {
@@ -216,17 +224,19 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    /// <summary>Shows a notification about a new version, unless there's already been one for it.</summary>
+    /// <summary>
+    /// Shows a notification about a new version, unless notifications are turned off or
+    /// there's already been one for it.
+    /// </summary>
     private void AnnounceRelease(Release release)
     {
         var version = release.Version.ToString();
-        if (_settings.AnnouncedVersion == version) return;
+        if (!_settings.NotifyOnReady || _settings.AnnouncedVersion == version) return;
 
         _settings.AnnouncedVersion = version;
         _settings.Save();
 
-        _notified.Clear();
-        _notifiedRelease = release;
+        _notified.AddRelease(release, DateTimeOffset.UtcNow);
         _notifyIcon.ShowBalloonTip(5000, string.Format(Strings.UpdateNotifyTitle, version), Strings.UpdateNotifyText, ToolTipIcon.Info);
     }
 
