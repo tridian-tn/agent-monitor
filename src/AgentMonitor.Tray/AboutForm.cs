@@ -32,8 +32,7 @@ internal sealed class AboutForm : Form
 
         var description = new Label
         {
-            Text = "A system-tray traffic light for local LLM coding agents "
-                 + "(Claude Code, and more behind one provider interface).",
+            Text = "A system-tray traffic light for LLM coding agents",
             Location = new Point(20, 84),
             Size = new Size(344, 56),
         };
