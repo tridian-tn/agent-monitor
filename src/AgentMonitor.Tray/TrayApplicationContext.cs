@@ -31,6 +31,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private HashSet<string> _lastNeedsYou = new();
     private readonly NotifiedSessions _notified = new();
 
+    // A day between checks once one has worked, and an hour after one fails, since the
+    // network might not have been up yet when the app started with Windows.
+    private static readonly TimeSpan UpdateCheckGap = TimeSpan.FromDays(1);
+    private static readonly TimeSpan UpdateRetryGap = TimeSpan.FromHours(1);
+
+    private readonly HttpClient _http = UpdateChecker.CreateClient();
+    private readonly UpdateChecker _updates;
+    private readonly System.Windows.Forms.Timer _updateTimer;
+    private DateTimeOffset _nextUpdateCheck = DateTimeOffset.MinValue;
+    private bool _isCheckingForUpdate;
+
+    // About six hours of hourly retries. Fewer could just be a laptop that's offline for a bit.
+    private const int UpdateFailuresBeforeLogging = 6;
+    private int _updateFailures;
+    private Release? _newRelease;
+
     private sealed record PollResult(
         AggregateStatus Status,
         TrayColor Color,
@@ -71,7 +87,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _timer.Tick += (_, _) => _ = _poller.TickAsync();
         _timer.Start();
 
+        _updates = new UpdateChecker(_http);
+        // Ticks every minute, so a check is never more than a minute late. The check itself works
+        // out whether it's time, from the clock, which also copes with the PC having been asleep.
+        _updateTimer = new System.Windows.Forms.Timer { Interval = (int)TimeSpan.FromMinutes(1).TotalMilliseconds };
+        _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync();
+        _updateTimer.Start();
+
         Refresh();
+        _ = CheckForUpdateAsync();
     }
 
     private void Refresh() => _ = _poller.RefreshAsync();
@@ -122,19 +146,27 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Opens the session whose notification was clicked, or the menu if it could have been
-    /// one of several.
+    /// Opens the session or new version whose notification was clicked, or the menu if it
+    /// could have been one of several.
     /// </summary>
     private void OpenNotified()
     {
-        var sessions = _notified.FindClicked(DateTimeOffset.UtcNow);
-        if (sessions.Count == 1)
+        var now = DateTimeOffset.UtcNow;
+        var sessions = _notified.FindClicked(now);
+        var release = _notified.FindClickedRelease(now);
+
+        if (release is not null && sessions.Count == 0)
+        {
+            OpenReleasePage(release);
+        }
+        else if (release is null && sessions.Count == 1)
         {
             OpenSession(sessions[0]);
         }
-        else if (sessions.Count > 1)
+        else if (sessions.Count > 0)
         {
-            // Without the focus, the menu wouldn't close when you click somewhere else.
+            // The menu lists them all. Without the focus, it wouldn't close when you click
+            // somewhere else.
             var menu = _notifyIcon.ContextMenuStrip!;
             SessionWindow.Focus(menu.Handle);
             menu.Show(Cursor.Position);
@@ -157,6 +189,80 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _notified.Clear();
         _notifyIcon.ShowBalloonTip(3000, session.Title, Strings.OpenFailed, ToolTipIcon.Warning);
+    }
+
+    /// <summary>
+    /// Asks GitHub for the latest release, unless checking is turned off or it isn't time yet.
+    /// A failure is noted and tried again later, and leaves what the last check found.
+    /// </summary>
+    private async Task CheckForUpdateAsync()
+    {
+        if (!_settings.CheckForUpdates || _isCheckingForUpdate || DateTimeOffset.UtcNow < _nextUpdateCheck) return;
+
+        _isCheckingForUpdate = true;
+        try
+        {
+            var latest = await Task.Run(() => _updates.GetLatestAsync());
+            _nextUpdateCheck = DateTimeOffset.UtcNow + UpdateCheckGap;
+            _updateFailures = 0;
+
+            _newRelease = latest is not null && UpdateChecker.IsNewer(latest, AboutForm.GetVersion()) ? latest : null;
+            if (_newRelease is not null && _settings.CheckForUpdates) AnnounceRelease(_newRelease);
+        }
+        catch (Exception ex)
+        {
+            // Offline, behind a proxy or rate-limited by GitHub, none of which is worth a fuss
+            // at first. Still failing hours later, it might never work, so that's logged.
+            _nextUpdateCheck = DateTimeOffset.UtcNow + UpdateRetryGap;
+            _updateFailures++;
+            Problems.Report(
+                "update", "Couldn't check for a new version", ex,
+                mayBeTemporary: _updateFailures < UpdateFailuresBeforeLogging);
+        }
+        finally
+        {
+            _isCheckingForUpdate = false;
+        }
+    }
+
+    /// <summary>
+    /// Shows a notification about a new version, unless notifications are turned off or
+    /// there's already been one for it.
+    /// </summary>
+    private void AnnounceRelease(Release release)
+    {
+        var version = release.Version.ToString();
+        if (!_settings.NotifyOnReady || _settings.AnnouncedVersion == version) return;
+
+        _settings.AnnouncedVersion = version;
+        _settings.Save();
+
+        _notified.AddRelease(release, DateTimeOffset.UtcNow);
+        _notifyIcon.ShowBalloonTip(5000, string.Format(Strings.UpdateNotifyTitle, version), Strings.UpdateNotifyText, ToolTipIcon.Info);
+    }
+
+    private static void OpenReleasePage(Release release)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                Strings.ErrorOpenReleasePage + "\n" + ex.Message,
+                Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void SetCheckForUpdates(bool enabled)
+    {
+        _settings.CheckForUpdates = enabled;
+        _settings.Save();
+
+        // Turning it back on checks straight away, rather than when the last check said to.
+        _nextUpdateCheck = DateTimeOffset.MinValue;
+        if (enabled) _ = CheckForUpdateAsync();
     }
 
     private static string SessionKey(AgentSession s) => $"{s.ProviderId}/{s.SessionId}";
@@ -254,6 +360,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         menu.Items.Add(blocked);
 
+        var updates = new ToolStripMenuItem(Strings.MenuCheckForUpdates)
+        {
+            Checked = _settings.CheckForUpdates,
+            CheckOnClick = true,
+        };
+        updates.Click += (_, _) => SetCheckForUpdates(updates.Checked);
+        menu.Items.Add(updates);
+
         var log = new ToolStripMenuItem(Strings.MenuOpenLog) { Enabled = File.Exists(Problems.Log?.FilePath) };
         log.Click += (_, _) => OpenLog();
         menu.Items.Add(log);
@@ -265,6 +379,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             form.ShowDialog();
         };
         menu.Items.Add(about);
+
+        if (_newRelease is { } release && _settings.CheckForUpdates)
+        {
+            var update = new ToolStripMenuItem(string.Format(Strings.MenuUpdateAvailable, release.Version));
+            update.Click += (_, _) => OpenReleasePage(release);
+            menu.Items.Add(update);
+        }
 
         menu.Items.Add(new ToolStripSeparator());
 
@@ -416,6 +537,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             _poller.Stop();
             _timer.Dispose();
+            _updateTimer.Dispose();
+            _http.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _renderer.Dispose();

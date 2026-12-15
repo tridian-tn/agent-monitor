@@ -34,6 +34,7 @@
     <Compile Include="..\..\src\AgentMonitor.Tray\AppSettings.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\BackgroundPoller.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\NotifiedSessions.cs" />
+    <Compile Include="..\..\src\AgentMonitor.Tray\UpdateChecker.cs" />
     <!-- Their text, under the same class and resource name as in the tray app. -->
     <EmbeddedResource Include="..\..\src\AgentMonitor.Tray\Strings.resx">
       <LogicalName>AgentMonitor.Tray.Strings.resources</LogicalName>
