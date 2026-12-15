@@ -33,7 +33,31 @@ public class StringsTests
         var resources = new ResourceManager($"{project}.Strings", LoadAssembly(project));
 
         foreach (var (name, value) in ReadResx(Path.Combine(Src, project, "Strings.resx")))
+        {
             Assert.Equal(value, resources.GetString(name, CultureInfo.InvariantCulture));
+        }
+    }
+
+    /// <summary>US English spells grey the American way, and other English keeps the British default.</summary>
+    [Theory]
+    [InlineData("en-US", "Gray")]
+    [InlineData("en-GB", "Grey")]
+    [InlineData("en-AU", "Grey")]
+    [InlineData("en", "Grey")]
+    public void GreyIsSpeltForTheCulture(string culture, string expected)
+    {
+        var resources = new ResourceManager("AgentMonitor.Tray.Strings", LoadAssembly("AgentMonitor.Tray"));
+
+        Assert.Equal(expected, resources.GetString("ColorGrey", new CultureInfo(culture)));
+    }
+
+    /// <summary>A string the US translation doesn't have comes from the British English.</summary>
+    [Fact]
+    public void UsEnglishFallsBackToBritish()
+    {
+        var resources = new ResourceManager("AgentMonitor.Tray.Strings", LoadAssembly("AgentMonitor.Tray"));
+
+        Assert.Equal("Exit", resources.GetString("MenuExit", new CultureInfo("en-US")));
     }
 
     /// <summary>The English strings that take values are valid format strings.</summary>
