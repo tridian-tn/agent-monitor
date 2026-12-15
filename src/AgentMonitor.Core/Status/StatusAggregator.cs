@@ -73,10 +73,10 @@ public sealed class StatusAggregator
     private static string BuildSummary(IReadOnlyList<AgentSession> sessions)
     {
         if (sessions.Count == 0)
-            return "No active sessions";
+            return Strings.SummaryNoSessions;
 
         int working = sessions.Count(s => s.Status == SessionStatus.Working);
         int awaiting = sessions.Count(s => s.Status == SessionStatus.AwaitingInput);
-        return $"{sessions.Count} session(s) — {working} working, {awaiting} awaiting you";
+        return string.Format(Strings.SummaryCounts, sessions.Count, working, awaiting);
     }
 }

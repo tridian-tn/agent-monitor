@@ -53,7 +53,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             Icon = _renderer.Get(TrayColor.Grey),
             Visible = true,
-            Text = "Agent Monitor",
+            Text = Strings.AppName,
             ContextMenuStrip = new ContextMenuStrip(),
         };
         _notifyIcon.ContextMenuStrip!.Opening += (_, e) =>
@@ -96,7 +96,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _lastNeedsYou = result.NeedsYou.Select(SessionKey).ToHashSet();
 
         _notifyIcon.Icon = _renderer.Get(result.Color);
-        _notifyIcon.Text = Truncate($"{result.Color}: {result.Status.Summary}", 63);
+        _notifyIcon.Text = Truncate(string.Format(Strings.TrayTooltip, DescribeColor(result.Color), result.Status.Summary), 63);
 
         if (_settings.FlashOnReady && result.NewlyReady.Count > 0) _flash.Flash();
         if (_settings.NotifyOnReady) Notify(result.NewlyReady);
@@ -106,9 +106,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         foreach (var session in newlyReady)
         {
-            var detail = string.IsNullOrEmpty(session.Detail) ? "is ready for you" : session.Detail;
+            var detail = string.IsNullOrEmpty(session.Detail) ? Strings.NotifyNoDetail : session.Detail;
             _notified.Add(session, DateTimeOffset.UtcNow);
-            _notifyIcon.ShowBalloonTip(3000, $"{session.Title} — ready for you", detail, ToolTipIcon.Info);
+            _notifyIcon.ShowBalloonTip(3000, string.Format(Strings.NotifyTitle, session.Title), detail, ToolTipIcon.Info);
         }
     }
 
@@ -147,7 +147,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         _notified.Clear();
-        _notifyIcon.ShowBalloonTip(3000, session.Title, "Couldn't bring this session's window to the front.", ToolTipIcon.Warning);
+        _notifyIcon.ShowBalloonTip(3000, session.Title, Strings.OpenFailed, ToolTipIcon.Warning);
     }
 
     private static string SessionKey(AgentSession s) => $"{s.ProviderId}/{s.SessionId}";
@@ -157,18 +157,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var menu = _notifyIcon.ContextMenuStrip!;
         menu.Items.Clear();
 
-        var summary = _lastStatus is null ? "Agent Monitor" : $"{_lastColor} — {_lastStatus.Summary}";
+        var summary = _lastStatus is null
+            ? Strings.AppName
+            : string.Format(Strings.MenuSummary, DescribeColor(_lastColor), _lastStatus.Summary);
         menu.Items.Add(new ToolStripMenuItem(summary) { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
 
         if (_lastStatus is null)
         {
             // The first poll hasn't finished.
-            menu.Items.Add(new ToolStripMenuItem("Checking sessions…") { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem(Strings.MenuChecking) { Enabled = false });
         }
         else if (_lastStatus.Sessions.Count == 0)
         {
-            menu.Items.Add(new ToolStripMenuItem("No active sessions") { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem(Strings.MenuNoSessions) { Enabled = false });
         }
         else
         {
@@ -187,13 +189,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(BuildPreciseModeMenu());
 
-        var refresh = new ToolStripMenuItem("Refresh now");
+        var refresh = new ToolStripMenuItem(Strings.MenuRefresh);
         refresh.Click += (_, _) => Refresh();
         menu.Items.Add(refresh);
 
         menu.Items.Add(new ToolStripSeparator());
 
-        var startup = new ToolStripMenuItem("Start with Windows")
+        var startup = new ToolStripMenuItem(Strings.MenuStartWithWindows)
         {
             Checked = SafeStartupEnabled(),
             CheckOnClick = true,
@@ -201,7 +203,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         startup.Click += (_, _) => SetStartup(startup.Checked);
         menu.Items.Add(startup);
 
-        var notify = new ToolStripMenuItem("Notify when ready")
+        var notify = new ToolStripMenuItem(Strings.MenuNotifyWhenReady)
         {
             Checked = _settings.NotifyOnReady,
             CheckOnClick = true,
@@ -213,7 +215,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         menu.Items.Add(notify);
 
-        var flash = new ToolStripMenuItem("Flash green circle when ready")
+        var flash = new ToolStripMenuItem(Strings.MenuFlashWhenReady)
         {
             Checked = _settings.FlashOnReady,
             CheckOnClick = true,
@@ -225,11 +227,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         menu.Items.Add(flash);
 
-        var log = new ToolStripMenuItem("Open problem log") { Enabled = File.Exists(Problems.Log?.FilePath) };
+        var log = new ToolStripMenuItem(Strings.MenuOpenLog) { Enabled = File.Exists(Problems.Log?.FilePath) };
         log.Click += (_, _) => OpenLog();
         menu.Items.Add(log);
 
-        var about = new ToolStripMenuItem("About…");
+        var about = new ToolStripMenuItem(Strings.MenuAbout);
         about.Click += (_, _) =>
         {
             using var form = new AboutForm();
@@ -239,7 +241,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         menu.Items.Add(new ToolStripSeparator());
 
-        var exit = new ToolStripMenuItem("Exit");
+        var exit = new ToolStripMenuItem(Strings.MenuExit);
         exit.Click += (_, _) => ExitThread();
         menu.Items.Add(exit);
     }
@@ -253,8 +255,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             MessageBox.Show(
-                $"Could not open the log:\n{ex.Message}",
-                "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Strings.ErrorOpenLog + "\n" + ex.Message,
+                Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -273,36 +275,36 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             MessageBox.Show(
-                $"Could not change the startup setting:\n{ex.Message}",
-                "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Strings.ErrorChangeStartup + "\n" + ex.Message,
+                Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
     private ToolStripMenuItem BuildPreciseModeMenu()
     {
-        var menu = new ToolStripMenuItem("Precise mode (hooks)");
+        var menu = new ToolStripMenuItem(Strings.MenuPreciseMode);
 
         if (!_hooks.CanInstall)
         {
-            menu.DropDownItems.Add(new ToolStripMenuItem("Hook sink not found") { Enabled = false });
+            menu.DropDownItems.Add(new ToolStripMenuItem(Strings.MenuHookSinkMissing) { Enabled = false });
             return menu;
         }
 
         var state = _hooks.GetState();
         var status = state switch
         {
-            HookInstallState.Installed => "Status: installed",
-            HookInstallState.NeedsReinstall => "Status: needs reinstalling",
-            _ => "Status: not installed",
+            HookInstallState.Installed => Strings.HookStatusInstalled,
+            HookInstallState.NeedsReinstall => Strings.HookStatusNeedsReinstall,
+            _ => Strings.HookStatusNotInstalled,
         };
         menu.DropDownItems.Add(new ToolStripMenuItem(status) { Enabled = false });
         menu.DropDownItems.Add(new ToolStripSeparator());
 
-        var install = new ToolStripMenuItem("Install hooks") { Enabled = state != HookInstallState.Installed };
+        var install = new ToolStripMenuItem(Strings.MenuInstallHooks) { Enabled = state != HookInstallState.Installed };
         install.Click += (_, _) => ToggleHooks(install: true);
         menu.DropDownItems.Add(install);
 
-        var remove = new ToolStripMenuItem("Remove hooks") { Enabled = state != HookInstallState.NotInstalled };
+        var remove = new ToolStripMenuItem(Strings.MenuRemoveHooks) { Enabled = state != HookInstallState.NotInstalled };
         remove.Click += (_, _) => ToggleHooks(install: false);
         menu.DropDownItems.Add(remove);
 
@@ -315,21 +317,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             bool backedUp = install ? _hooks.Install() : _hooks.Uninstall();
 
-            var message = $"Hooks {(install ? "installed" : "removed")}.\n\nSettings: {_hooks.SettingsPath}";
-            if (backedUp) message += "\nA backup was saved as settings.json.bak.";
-            if (install)
-            {
-                message += "\n\nNew Claude Code sessions will report precise status; existing sessions "
-                    + "pick it up on their next turn.";
-            }
+            var message = (install ? Strings.HooksInstalled : Strings.HooksRemoved)
+                + "\n\n" + string.Format(Strings.HooksSettingsPath, _hooks.SettingsPath);
+            if (backedUp) message += "\n" + Strings.HooksBackedUp;
+            if (install) message += "\n\n" + Strings.HooksInstalledNote;
 
-            MessageBox.Show(message, "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(message, Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
             MessageBox.Show(
-                $"Could not update hooks:\n{ex.Message}",
-                "Agent Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Strings.ErrorUpdateHooks + "\n" + ex.Message,
+                Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         Refresh();
@@ -350,20 +349,29 @@ internal sealed class TrayApplicationContext : ApplicationContext
             };
 
         var state = needsYou
-            ? "ready for you"
+            ? Strings.StateReady
             : session.Status switch
             {
-                SessionStatus.AwaitingInput => "waiting (seen)",
-                SessionStatus.Working => "working",
-                SessionStatus.Idle => "idle",
-                SessionStatus.Error => "error",
-                _ => "unknown",
+                SessionStatus.AwaitingInput => Strings.StateWaitingSeen,
+                SessionStatus.Working => Strings.StateWorking,
+                SessionStatus.Idle => Strings.StateIdle,
+                SessionStatus.Error => Strings.StateError,
+                _ => Strings.StateUnknown,
             };
 
-        var detail = string.IsNullOrEmpty(session.Detail) ? "" : $" ({session.Detail})";
-        var origin = string.IsNullOrEmpty(session.Origin) ? "" : $" [{session.Origin}]";
-        return $"{glyph} {session.Title} — {state}{detail}{origin}";
+        var detail = string.IsNullOrEmpty(session.Detail) ? "" : string.Format(Strings.SessionLineDetail, session.Detail);
+        var origin = string.IsNullOrEmpty(session.Origin) ? "" : string.Format(Strings.SessionLineOrigin, session.Origin);
+        return string.Format(Strings.SessionLine, glyph, session.Title, state, detail, origin);
     }
+
+    private static string DescribeColor(TrayColor color) => color switch
+    {
+        TrayColor.Grey => Strings.ColorGrey,
+        TrayColor.Amber => Strings.ColorAmber,
+        TrayColor.Green => Strings.ColorGreen,
+        TrayColor.Red => Strings.ColorRed,
+        _ => color.ToString(),
+    };
 
     private static string Truncate(string value, int max)
         => value.Length <= max ? value : value[..max];

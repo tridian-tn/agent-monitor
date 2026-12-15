@@ -31,7 +31,7 @@ internal sealed class HeuristicStatusInterpreter : ISessionStatusInterpreter
             case "active":
                 return (SessionStatus.Working, record.Detail, null);
             case "blocked":
-                return (SessionStatus.AwaitingInput, record.Needs ?? record.Detail ?? "blocked", null);
+                return (SessionStatus.AwaitingInput, record.Needs ?? record.Detail ?? Strings.DetailBlocked, null);
             case "idle":
                 return (SessionStatus.AwaitingInput, record.Detail, null);
         }

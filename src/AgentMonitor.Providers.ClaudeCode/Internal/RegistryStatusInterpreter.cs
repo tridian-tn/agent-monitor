@@ -29,10 +29,10 @@ internal sealed class RegistryStatusInterpreter : ISessionStatusInterpreter
         return record.Status switch
         {
             "busy" => (SessionStatus.Working, null, StatusTime(record)),
-            "waiting" => (SessionStatus.AwaitingInput, record.WaitingFor ?? "needs attention", StatusTime(record)),
-            "idle" => Finished(record, "finished"),
+            "waiting" => (SessionStatus.AwaitingInput, record.WaitingFor ?? Strings.DetailNeedsAttention, StatusTime(record)),
+            "idle" => Finished(record, Strings.DetailFinished),
             // The turn is over, but a command it started is still running in the background.
-            "shell" => Finished(record, "finished, background command running"),
+            "shell" => Finished(record, Strings.DetailFinishedShellRunning),
             null => _fallback.Interpret(record),
             _ => Unknown(record),
         };

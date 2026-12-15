@@ -6,6 +6,8 @@
     <Product>Agent Monitor</Product>
     <Company>Tridian</Company>
     <Authors>Trystan</Authors>
+    <!-- The strings in each Strings.resx are English, so there's no satellite to look for. -->
+    <NeutralLanguage>en</NeutralLanguage>
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>

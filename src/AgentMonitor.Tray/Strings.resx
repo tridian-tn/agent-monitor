@@ -1,0 +1,247 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AboutDescription" xml:space="preserve">
+    <value>A system-tray traffic light for LLM coding agents</value>
+  </data>
+  <data name="AboutOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="AboutTitle" xml:space="preserve">
+    <value>About Agent Monitor</value>
+    <comment>The About box's title bar.</comment>
+  </data>
+  <data name="AboutVersion" xml:space="preserve">
+    <value>Version {0}</value>
+    <comment>{0} is the version number.</comment>
+  </data>
+  <data name="AppName" xml:space="preserve">
+    <value>Agent Monitor</value>
+    <comment>The product name. Also the caption of the app's message boxes.</comment>
+  </data>
+  <data name="ColorAmber" xml:space="preserve">
+    <value>Amber</value>
+    <comment>The tray icon's colour when a session is working.</comment>
+  </data>
+  <data name="ColorGreen" xml:space="preserve">
+    <value>Green</value>
+    <comment>The tray icon's colour when a session is ready for the user.</comment>
+  </data>
+  <data name="ColorGrey" xml:space="preserve">
+    <value>Grey</value>
+    <comment>The tray icon's colour when nothing needs the user.</comment>
+  </data>
+  <data name="ColorRed" xml:space="preserve">
+    <value>Red</value>
+    <comment>The tray icon's colour when nothing is running. Not used yet.</comment>
+  </data>
+  <data name="ErrorChangeStartup" xml:space="preserve">
+    <value>Could not change the startup setting:</value>
+    <comment>Followed by a new line and the error.</comment>
+  </data>
+  <data name="ErrorOpenLog" xml:space="preserve">
+    <value>Could not open the log:</value>
+    <comment>Followed by a new line and the error.</comment>
+  </data>
+  <data name="ErrorUpdateHooks" xml:space="preserve">
+    <value>Could not update hooks:</value>
+    <comment>Followed by a new line and the error.</comment>
+  </data>
+  <data name="HookSinkMissing" xml:space="preserve">
+    <value>Hook sink executable not found.</value>
+    <comment>Shown after "Could not update hooks:".</comment>
+  </data>
+  <data name="HookStatusInstalled" xml:space="preserve">
+    <value>Status: installed</value>
+  </data>
+  <data name="HookStatusNeedsReinstall" xml:space="preserve">
+    <value>Status: needs reinstalling</value>
+  </data>
+  <data name="HookStatusNotInstalled" xml:space="preserve">
+    <value>Status: not installed</value>
+  </data>
+  <data name="HooksBackedUp" xml:space="preserve">
+    <value>A backup was saved as settings.json.bak.</value>
+  </data>
+  <data name="HooksInstalled" xml:space="preserve">
+    <value>Hooks installed.</value>
+  </data>
+  <data name="HooksInstalledNote" xml:space="preserve">
+    <value>New Claude Code sessions will report precise status; existing sessions pick it up on their next turn.</value>
+  </data>
+  <data name="HooksRemoved" xml:space="preserve">
+    <value>Hooks removed.</value>
+  </data>
+  <data name="HooksSettingsPath" xml:space="preserve">
+    <value>Settings: {0}</value>
+    <comment>{0} is the path to Claude Code's settings.json.</comment>
+  </data>
+  <data name="MenuAbout" xml:space="preserve">
+    <value>About…</value>
+  </data>
+  <data name="MenuChecking" xml:space="preserve">
+    <value>Checking sessions…</value>
+    <comment>Shown in the menu until the first check has finished.</comment>
+  </data>
+  <data name="MenuExit" xml:space="preserve">
+    <value>Exit</value>
+  </data>
+  <data name="MenuFlashWhenReady" xml:space="preserve">
+    <value>Flash green circle when ready</value>
+  </data>
+  <data name="MenuHookSinkMissing" xml:space="preserve">
+    <value>Hook sink not found</value>
+  </data>
+  <data name="MenuInstallHooks" xml:space="preserve">
+    <value>Install hooks</value>
+  </data>
+  <data name="MenuNoSessions" xml:space="preserve">
+    <value>No active sessions</value>
+  </data>
+  <data name="MenuNotifyWhenReady" xml:space="preserve">
+    <value>Notify when ready</value>
+  </data>
+  <data name="MenuOpenLog" xml:space="preserve">
+    <value>Open problem log</value>
+  </data>
+  <data name="MenuPreciseMode" xml:space="preserve">
+    <value>Precise mode (hooks)</value>
+  </data>
+  <data name="MenuRefresh" xml:space="preserve">
+    <value>Refresh now</value>
+  </data>
+  <data name="MenuRemoveHooks" xml:space="preserve">
+    <value>Remove hooks</value>
+  </data>
+  <data name="MenuStartWithWindows" xml:space="preserve">
+    <value>Start with Windows</value>
+  </data>
+  <data name="MenuSummary" xml:space="preserve">
+    <value>{0} — {1}</value>
+    <comment>The menu heading. {0} is the icon's colour and {1} the summary of sessions.</comment>
+  </data>
+  <data name="NotifyNoDetail" xml:space="preserve">
+    <value>is ready for you</value>
+    <comment>A notification's text when the session gave no detail.</comment>
+  </data>
+  <data name="NotifyTitle" xml:space="preserve">
+    <value>{0} — ready for you</value>
+    <comment>A notification's title. {0} is the session's name.</comment>
+  </data>
+  <data name="OpenFailed" xml:space="preserve">
+    <value>Couldn't bring this session's window to the front.</value>
+  </data>
+  <data name="SessionLine" xml:space="preserve">
+    <value>{0} {1} — {2}{3}{4}</value>
+    <comment>A session in the menu. {0} is a symbol for its state, {1} its name, {2} its state, {3} the detail in brackets, if any, and {4} what started it in square brackets, if known.</comment>
+  </data>
+  <data name="SessionLineDetail" xml:space="preserve">
+    <value> ({0})</value>
+    <comment>{0} is the detail, such as "finished".</comment>
+  </data>
+  <data name="SessionLineOrigin" xml:space="preserve">
+    <value> [{0}]</value>
+    <comment>{0} is what started the session, such as "cli" or "claude-desktop".</comment>
+  </data>
+  <data name="SettingsInvalidJson" xml:space="preserve">
+    <value>{0} isn't valid JSON, so it hasn't been changed.</value>
+    <comment>{0} is the path to the file. Followed by a blank line and the parser's error.</comment>
+  </data>
+  <data name="SettingsNotObject" xml:space="preserve">
+    <value>{0} isn't a JSON object, so it hasn't been changed.</value>
+    <comment>{0} is the path to the file.</comment>
+  </data>
+  <data name="SettingsUnexpectedFormat" xml:space="preserve">
+    <value>"{0}" in {1} isn't in the expected format, so the file hasn't been changed.</value>
+    <comment>{0} is a setting's name and {1} the path to the file.</comment>
+  </data>
+  <data name="StateError" xml:space="preserve">
+    <value>error</value>
+    <comment>A session's state in the menu.</comment>
+  </data>
+  <data name="StateIdle" xml:space="preserve">
+    <value>idle</value>
+    <comment>A session's state in the menu.</comment>
+  </data>
+  <data name="StateReady" xml:space="preserve">
+    <value>ready for you</value>
+    <comment>A session's state in the menu, when it's finished and the user hasn't looked yet.</comment>
+  </data>
+  <data name="StateUnknown" xml:space="preserve">
+    <value>unknown</value>
+    <comment>A session's state in the menu.</comment>
+  </data>
+  <data name="StateWaitingSeen" xml:space="preserve">
+    <value>waiting (seen)</value>
+    <comment>A session's state in the menu, when it's finished and the user has already looked.</comment>
+  </data>
+  <data name="StateWorking" xml:space="preserve">
+    <value>working</value>
+    <comment>A session's state in the menu.</comment>
+  </data>
+  <data name="TrayTooltip" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>The tray icon's tooltip. {0} is its colour and {1} the summary of sessions.</comment>
+  </data>
+  <data name="VersionUnknown" xml:space="preserve">
+    <value>unknown</value>
+    <comment>Shown in the About box when the version can't be read.</comment>
+  </data>
+</root>
