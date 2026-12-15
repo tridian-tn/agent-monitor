@@ -82,25 +82,25 @@ internal sealed partial class RolloutStatusReader
         var lastEvent = state.Event;
         var eventTime = lastEvent?.Time ?? lastWrite;
 
-        if (lastEvent?.Type == "task_complete") return (SessionStatus.AwaitingInput, "finished", eventTime);
+        if (lastEvent?.Type == "task_complete") return (SessionStatus.AwaitingInput, Strings.DetailFinished, eventTime);
 
         // Checked before recency, because the abort itself is a recent write.
         if (lastEvent?.Type == "turn_aborted")
         {
             return lastEvent.AbortReason == "budget_limited"
-                ? (SessionStatus.AwaitingInput, "stopped at its budget limit", eventTime)
-                : (SessionStatus.Idle, "interrupted", eventTime);
+                ? (SessionStatus.AwaitingInput, Strings.DetailBudgetLimit, eventTime)
+                : (SessionStatus.Idle, Strings.DetailInterrupted, eventTime);
         }
 
         if (lastEvent is not null && lastEvent.Type.Contains("approval", StringComparison.OrdinalIgnoreCase))
         {
-            return (SessionStatus.AwaitingInput, "needs approval", eventTime);
+            return (SessionStatus.AwaitingInput, Strings.DetailNeedsApproval, eventTime);
         }
 
         if (state.Approvals.Count > 0 && state.Reviewer is null or "user")
         {
             var asked = state.Approvals.Values.Min();
-            if (DateTimeOffset.UtcNow - asked >= ApprovalDelay) return (SessionStatus.AwaitingInput, "needs approval", asked);
+            if (DateTimeOffset.UtcNow - asked >= ApprovalDelay) return (SessionStatus.AwaitingInput, Strings.DetailNeedsApproval, asked);
         }
 
         var lastActivity = state.LastRecord ?? lastWrite;

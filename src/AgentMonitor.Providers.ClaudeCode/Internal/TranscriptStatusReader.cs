@@ -55,7 +55,7 @@ internal sealed class TranscriptStatusReader
         // session touches the transcript, which would otherwise make a turn that
         // finished weeks ago look like it just landed and ping you for nothing.
         if (lastAssistantStop == "end_turn")
-            return (SessionStatus.AwaitingInput, "finished", lastAssistantTime ?? lastWrite);
+            return (SessionStatus.AwaitingInput, Strings.DetailFinished, lastAssistantTime ?? lastWrite);
 
         // Actively appending => the agent is streaming output / working.
         if (age <= workingWindow)
@@ -65,7 +65,7 @@ internal sealed class TranscriptStatusReader
         // permission prompt or otherwise waiting on you. Surface it as awaiting
         // input (a long-running tool will occasionally show here — hooks fix that).
         if (age >= idleThreshold)
-            return (SessionStatus.AwaitingInput, "idle", lastWrite);
+            return (SessionStatus.AwaitingInput, Strings.DetailIdle, lastWrite);
 
         // Recently paused: a tool is probably still running.
         return (SessionStatus.Working, null, lastWrite);

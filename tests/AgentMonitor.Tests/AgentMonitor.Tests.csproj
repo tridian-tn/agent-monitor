@@ -18,6 +18,11 @@
     <ProjectReference Include="..\..\src\AgentMonitor.Core\AgentMonitor.Core.csproj" />
     <ProjectReference Include="..\..\src\AgentMonitor.Providers.ClaudeCode\AgentMonitor.Providers.ClaudeCode.csproj" />
     <ProjectReference Include="..\..\src\AgentMonitor.Providers.Codex\AgentMonitor.Providers.Codex.csproj" />
+    <!-- Built first so StringsTests can read the tray app's resources, but not referenced. -->
+    <ProjectReference Include="..\..\src\AgentMonitor.Tray\AgentMonitor.Tray.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
     <!-- Tray pieces under test that have no WinForms dependency; compile directly. -->
     <Compile Include="..\..\src\AgentMonitor.Tray\HookInstaller.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\AttentionTracker.cs" />
@@ -25,6 +30,15 @@
     <Compile Include="..\..\src\AgentMonitor.Tray\AppSettings.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\BackgroundPoller.cs" />
     <Compile Include="..\..\src\AgentMonitor.Tray\NotifiedSessions.cs" />
+    <!-- Their text, under the same class and resource name as in the tray app. -->
+    <EmbeddedResource Include="..\..\src\AgentMonitor.Tray\Strings.resx">
+      <LogicalName>AgentMonitor.Tray.Strings.resources</LogicalName>
+      <StronglyTypedNamespace>AgentMonitor.Tray</StronglyTypedNamespace>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="TrayAssemblyPath" Value="$(MSBuildThisFileDirectory)..\..\src\AgentMonitor.Tray\bin\$(Configuration)\net10.0-windows\AgentMonitor.dll" />
   </ItemGroup>
 
 </Project>

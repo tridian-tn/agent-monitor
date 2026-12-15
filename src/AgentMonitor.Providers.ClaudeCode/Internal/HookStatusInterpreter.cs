@@ -59,8 +59,8 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
 
         return hook.Event switch
         {
-            "Stop" => (SessionStatus.AwaitingInput, "finished", lastActivity),
-            "Notification" => (SessionStatus.AwaitingInput, hook.Message ?? "needs attention", lastActivity),
+            "Stop" => (SessionStatus.AwaitingInput, Strings.DetailFinished, lastActivity),
+            "Notification" => (SessionStatus.AwaitingInput, hook.Message ?? Strings.DetailNeedsAttention, lastActivity),
             _ => _fallback.Interpret(record),
         };
     }

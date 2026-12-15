@@ -77,7 +77,7 @@ internal sealed class HookInstaller
     /// </exception>
     public bool Install()
     {
-        if (Command is null) throw new InvalidOperationException("Hook sink executable not found.");
+        if (Command is null) throw new InvalidOperationException(Strings.HookSinkMissing);
 
         var root = ReadSettings();
         var hooks = GetOrAdd(root, "hooks", new JsonObject());
@@ -140,12 +140,12 @@ internal sealed class HookInstaller
         catch (JsonException ex)
         {
             throw new InvalidOperationException(
-                $"{SettingsPath} isn't valid JSON, so it hasn't been changed.\n\n{ex.Message}", ex);
+                string.Format(Strings.SettingsInvalidJson, SettingsPath) + "\n\n" + ex.Message, ex);
         }
 
         return root as JsonObject
             ?? throw new InvalidOperationException(
-                $"{SettingsPath} isn't a JSON object, so it hasn't been changed.");
+                string.Format(Strings.SettingsNotObject, SettingsPath));
     }
 
     private bool WriteSettings(JsonObject root)
@@ -166,7 +166,7 @@ internal sealed class HookInstaller
         if (parent[name] is not null)
         {
             throw new InvalidOperationException(
-                $"\"{name}\" in {SettingsPath} isn't in the expected format, so the file hasn't been changed.");
+                string.Format(Strings.SettingsUnexpectedFormat, name, SettingsPath));
         }
 
         parent[name] = empty;

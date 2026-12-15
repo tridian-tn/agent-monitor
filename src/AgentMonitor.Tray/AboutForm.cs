@@ -7,7 +7,7 @@ internal sealed class AboutForm : Form
 {
     public AboutForm()
     {
-        Text = "About Agent Monitor";
+        Text = Strings.AboutTitle;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
@@ -17,7 +17,7 @@ internal sealed class AboutForm : Form
 
         var title = new Label
         {
-            Text = "Agent Monitor",
+            Text = Strings.AppName,
             Font = new Font("Segoe UI", 13f, FontStyle.Bold),
             AutoSize = true,
             Location = new Point(18, 18),
@@ -25,22 +25,21 @@ internal sealed class AboutForm : Form
 
         var version = new Label
         {
-            Text = $"Version {GetVersion()}",
+            Text = string.Format(Strings.AboutVersion, GetVersion()),
             AutoSize = true,
             Location = new Point(20, 54),
         };
 
         var description = new Label
         {
-            Text = "A system-tray traffic light for local LLM coding agents "
-                 + "(Claude Code, and more behind one provider interface).",
+            Text = Strings.AboutDescription,
             Location = new Point(20, 84),
             Size = new Size(344, 56),
         };
 
         var ok = new Button
         {
-            Text = "OK",
+            Text = Strings.AboutOk,
             DialogResult = DialogResult.OK,
             Size = new Size(84, 30),
             Location = new Point(280, 150),
@@ -56,6 +55,6 @@ internal sealed class AboutForm : Form
         var assembly = Assembly.GetEntryAssembly();
         return assembly?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? assembly?.GetName().Version?.ToString()
-            ?? "unknown";
+            ?? Strings.VersionUnknown;
     }
 }
