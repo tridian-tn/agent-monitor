@@ -109,17 +109,19 @@ public class HookStatusInterpreterTests : IDisposable
         Assert.Equal("Claude needs your permission", detail);
     }
 
-    [Fact]
-    public void Turning_down_a_blocked_prompt_falls_back_to_the_transcript()
+    [Theory]
+    [InlineData(20)]
+    [InlineData(1)] // straight after its notification
+    public void Turning_down_a_blocked_prompt_falls_back_to_the_transcript(int secondsLater)
     {
         var asked = DateTimeOffset.UtcNow.AddMinutes(-3);
         WriteMarker("Notification", asked, "Claude needs your permission", "permission_prompt");
-        WriteToolCallThenUser(asked.AddSeconds(-6), asked.AddSeconds(20)); // no hook fires for this
+        WriteToolCallThenUser(asked.AddSeconds(-6), asked.AddSeconds(secondsLater)); // no hook fires for this
 
         var (status, _, lastActivity) = Sut().Interpret(Record());
 
         Assert.Equal(SessionStatus.AwaitingInput, status); // so it times out like any other
-        Assert.Equal(asked.AddSeconds(20), lastActivity);
+        Assert.Equal(asked.AddSeconds(secondsLater), lastActivity);
     }
 
     [Fact]

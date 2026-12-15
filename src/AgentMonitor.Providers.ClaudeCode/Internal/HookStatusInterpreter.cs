@@ -98,7 +98,11 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
         return _transcript.ReadLastAssistantTime(path) > eventTime.Value + ResumeTolerance;
     }
 
-    /// <summary>Checks for a user or assistant record newer than the event.</summary>
+    /// <summary>
+    /// Checks for a user or assistant record newer than the event. There's no tolerance, as
+    /// there is for an assistant record, because you can turn a prompt down straight after
+    /// its notification, and nothing else would clear it.
+    /// </summary>
     private bool HasAnsweredSince(SessionRecord record, DateTimeOffset? eventTime)
     {
         if (eventTime is null)
@@ -108,6 +112,6 @@ internal sealed class HookStatusInterpreter : ISessionStatusInterpreter
         if (path is null)
             return false;
 
-        return _transcript.ReadLastTurnRecordTime(path) > eventTime.Value + ResumeTolerance;
+        return _transcript.ReadLastTurnRecordTime(path) > eventTime.Value;
     }
 }

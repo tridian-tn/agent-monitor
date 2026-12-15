@@ -417,4 +417,58 @@ public class AttentionTrackerTests
         Assert.Equal(TrayColor.Green, color);
         Assert.Empty(tracker.NewlyReady);
     }
+
+    [Fact]
+    public void Turning_blocked_off_and_on_does_not_ping_a_session_that_aged_out_meanwhile()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var blocked = Blocked(Now);
+
+        Assert.Equal(new[] { "s1" }, Pings(tracker, 1, blocked));
+
+        // Off, it reads as finished and goes stale after five minutes.
+        for (int minutes = 0; minutes <= 10; minutes++)
+        {
+            tracker.Evaluate(new[] { Awaiting(Now) }, Now.AddMinutes(minutes).AddSeconds(2), NoFocus, NoMap, separatesBlocked: false);
+            Assert.Empty(tracker.NewlyReady);
+        }
+
+        var (color, _) = tracker.Evaluate(new[] { blocked }, Now.AddMinutes(11), NoFocus, NoMap);
+        Assert.Empty(tracker.NewlyReady);
+        Assert.Equal(TrayColor.Red, color); // you still haven't looked at it
+
+        tracker.Evaluate(new[] { blocked }, Now.AddMinutes(11).AddSeconds(1), NoFocus, NoMap);
+        Assert.Empty(tracker.NewlyReady);
+    }
+
+    [Fact]
+    public void Turning_blocked_back_on_keeps_a_seen_session_seen_after_it_left_the_list()
+    {
+        var tracker = new AttentionTracker(Fresh);
+        var blocked = Blocked(Now);
+
+        Pings(tracker, 1, blocked);
+        tracker.Acknowledge(blocked);
+
+        // Off, it's past the aggregator's cutoff for finished sessions, so it isn't listed.
+        for (int minutes = 1; minutes <= 60; minutes++)
+        {
+            tracker.Evaluate(Array.Empty<AgentSession>(), Now.AddMinutes(minutes), NoFocus, NoMap, separatesBlocked: false);
+        }
+
+        var (color, needsYou) = tracker.Evaluate(new[] { blocked }, Now.AddMinutes(61), NoFocus, NoMap);
+        Assert.Equal(TrayColor.Grey, color);
+        Assert.Empty(needsYou);
+        Assert.Empty(tracker.NewlyReady);
+    }
+
+    [Fact]
+    public void Starting_with_blocked_off_still_pings_on_the_first_check()
+    {
+        var tracker = new AttentionTracker(Fresh);
+
+        tracker.Evaluate(new[] { Awaiting(Now) }, Now.AddSeconds(1), NoFocus, NoMap, separatesBlocked: false);
+
+        Assert.Equal(new[] { "s1" }, tracker.NewlyReady.Select(s => s.SessionId));
+    }
 }

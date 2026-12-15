@@ -27,11 +27,16 @@ internal sealed class AttentionTracker
     // two. Forgetting it straight away would ping you again when it came back.
     private static readonly TimeSpan ForgetAfter = TimeSpan.FromSeconds(5);
 
+    // A session you've seen can drop off the list for a while, such as a blocked one past the
+    // aggregator's cutoff while blocked sessions are shown as finished. It shouldn't come
+    // back as news if nothing's happened since.
+    private static readonly TimeSpan RememberSeenFor = TimeSpan.FromDays(1);
+
     private readonly object _lock = new();
     private readonly TimeSpan _freshWindow;
     private readonly Dictionary<string, WaitingSession> _waiting = new();
     private DateTimeOffset _lastEvaluated;
-    private bool _separatedBlocked = true;
+    private bool? _separatedBlocked;
 
     // The last process map, and the foreground and session processes it was made for.
     private Dictionary<int, int>? _parents;
@@ -95,9 +100,9 @@ internal sealed class AttentionTracker
     {
         var awaiting = sessions.Where(s => s.Status.IsWaiting()).ToList();
 
-        // Turning the setting on or off moves sessions between blocked and finished, which
-        // isn't news.
-        bool settingChanged = separatesBlocked != _separatedBlocked;
+        // Turning the setting on or off moves sessions between blocked and finished, and in
+        // and out of date, which isn't news.
+        bool settingChanged = _separatedBlocked is bool separated && separated != separatesBlocked;
         _separatedBlocked = separatesBlocked;
 
         foreach (var session in awaiting)
@@ -122,11 +127,13 @@ internal sealed class AttentionTracker
         _lastEvaluated = now;
 
         // Forget sessions that have gone back to work or been gone for a while, so a later
-        // finish is treated as a brand-new ping.
+        // finish is treated as a brand-new ping. One you've seen only pings again if it has
+        // newer activity, so it's kept for longer.
         var working = sessions.Where(s => s.Status == SessionStatus.Working).Select(Key).ToHashSet();
         foreach (var (key, waiting) in _waiting)
         {
-            if (working.Contains(key) || now - waiting.LastWaiting > ForgetAfter) _waiting.Remove(key);
+            var keepFor = waiting.IsSeen ? RememberSeenFor : ForgetAfter;
+            if (working.Contains(key) || now - waiting.LastWaiting > keepFor) _waiting.Remove(key);
         }
 
         // Only inspect the foreground when there's something a glance could clear.
@@ -156,7 +163,7 @@ internal sealed class AttentionTracker
             bool isReady = IsFreshAndUnseen(session, now);
             var waiting = Remember(session);
             if (isReady) needsYou.Add(session);
-            if (isReady && !waiting.IsAnnounced) newlyReady.Add(session);
+            if (isReady && !waiting.IsAnnounced && !settingChanged) newlyReady.Add(session);
             waiting.IsAnnounced = isReady;
         }
 
