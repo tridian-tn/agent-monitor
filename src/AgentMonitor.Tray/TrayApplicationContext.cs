@@ -88,8 +88,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _timer.Start();
 
         _updates = new UpdateChecker(_http);
-        // Ticks as often as a retry could be due. The check itself works out whether it's time.
-        _updateTimer = new System.Windows.Forms.Timer { Interval = (int)UpdateRetryGap.TotalMilliseconds };
+        // Ticks every minute, so a check is never more than a minute late. The check itself works
+        // out whether it's time, from the clock, which also copes with the PC having been asleep.
+        _updateTimer = new System.Windows.Forms.Timer { Interval = (int)TimeSpan.FromMinutes(1).TotalMilliseconds };
         _updateTimer.Tick += (_, _) => _ = CheckForUpdateAsync();
         _updateTimer.Start();
 
