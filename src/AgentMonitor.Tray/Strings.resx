@@ -198,6 +198,26 @@
   <data name="OpenFailed" xml:space="preserve">
     <value>Couldn't bring this session's window to the front.</value>
   </data>
+  <data name="PopupAgeDays" xml:space="preserve">
+    <value>{0}d</value>
+    <comment>How long ago a session last did something, in the list that pops up when you click the tray icon. {0} is a number of days.</comment>
+  </data>
+  <data name="PopupAgeHours" xml:space="preserve">
+    <value>{0}h</value>
+    <comment>How long ago a session last did something, in the popup list. {0} is a number of hours.</comment>
+  </data>
+  <data name="PopupAgeMinutes" xml:space="preserve">
+    <value>{0}m</value>
+    <comment>How long ago a session last did something, in the popup list. {0} is a number of minutes.</comment>
+  </data>
+  <data name="PopupAgeNow" xml:space="preserve">
+    <value>now</value>
+    <comment>In the popup list, when a session did something less than a minute ago.</comment>
+  </data>
+  <data name="PopupStateDetail" xml:space="preserve">
+    <value>{0} · {1}</value>
+    <comment>The line under a session's name in the popup list. {0} is its state, or the text so far, and {1} the next detail, such as "finished" or "cli".</comment>
+  </data>
   <data name="SessionLine" xml:space="preserve">
     <value>{0} {1} — {2}{3}{4}</value>
     <comment>A session in the menu. {0} is a symbol for its state, {1} its name, {2} its state, {3} the detail in brackets, if any, and {4} what started it in square brackets, if known.</comment>

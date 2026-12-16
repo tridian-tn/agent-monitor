@@ -27,28 +27,34 @@ the runtime is missing, `AgentMonitor.exe` prompts you with a download link.
 3. Run `AgentMonitor.exe`. The icon appears in the system tray. If you can't see it,
    click the **^** arrow next to the clock.
 
-The app has no main window. Right-click the icon to open the menu. Only one copy runs
-at a time, so starting it again does nothing.
+The app has no main window. Left-click the icon to see your sessions, or right-click it
+for the menu. Only one copy runs at a time, so starting it again does nothing.
 
 ## Usage
 
-The menu lists recently active sessions. Blocked sessions come first and are marked with
-a ⚠, and finished ones you haven't looked at are marked with a ★. Sessions that aren't
-working or blocked, and haven't updated in 30 minutes, are left off the list.
+Left-click the icon and a list of recently active sessions pops up above it. Each one has
+a dot in the icon's colours: red for blocked, green for finished, amber (pulsing) for
+working and grey for idle. A paler dot means you've already looked at it. The list closes
+when you click elsewhere, press Esc, or move the mouse off it for two seconds. Until the
+mouse has been over it, it waits six seconds, so you can read it without moving there.
 
-Click a session in the menu, or its notification, to bring its window to the front. For
+The right-click menu lists the same sessions. Blocked sessions come first and are marked
+with a ⚠, and finished ones you haven't looked at are marked with a ★. Sessions that
+aren't working or blocked, and haven't updated in 30 minutes, are left off both lists.
+
+Click a session in the list, the menu or its notification to bring its window to the front. For
 the Claude and Codex desktop apps, this also switches to the session. In a terminal with
 several tabs, you'll need to pick the tab yourself. Codex sessions from anywhere else, such
 as the CLI or an IDE plugin, can't be opened, because there's no way to tell which window
 they're in.
 
 Windows doesn't say which notification was clicked. If you click one when several sessions
-have notified you in the last 30 seconds, the menu opens so you can choose.
+have notified you in the last 30 seconds, the list opens so you can choose.
 
 A session stops counting as waiting for you, and stops turning the icon red or green,
 when one of these happens:
 
-- You open it from the menu or its notification.
+- You open it from the list, the menu or its notification.
 - You focus the session's window. This only works if the window has a single session,
   because Windows can't tell which tab you're looking at. A terminal or Claude desktop
   window with several sessions stays red or green, and so do Codex sessions.
@@ -162,7 +168,7 @@ dotnet test
 | `AgentMonitor.Providers.ClaudeCode` | `net10.0` | Reads Claude Code's session registry, transcripts and hook markers. |
 | `AgentMonitor.Providers.Codex` | `net10.0` | Reads the Codex desktop app's thread database and rollout logs. |
 | `AgentMonitor.HookSink` | `net10.0` | Small executable run by Claude Code hooks. Writes a status file for each session. |
-| `AgentMonitor.Tray` | `net10.0-windows` | WinForms app: icon, polling, menu, notifications, attention tracking and the hook installer. |
+| `AgentMonitor.Tray` | `net10.0-windows` | WinForms app: icon, polling, menu, session list, notifications, attention tracking and the hook installer. |
 | `tests/AgentMonitor.Tests` | `net10.0` | xUnit tests for status logic, both providers, the hook installer and settings. |
 
 `tools/smoke` is a console app outside the solution. It prints what both providers can
