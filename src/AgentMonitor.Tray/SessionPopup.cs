@@ -39,7 +39,9 @@ internal sealed class SessionPopup : Form
     private static readonly TimeSpan UnvisitedDelay = TimeSpan.FromSeconds(6);
 
     private const TextFormatFlags MeasureFlags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-    private const TextFormatFlags LineFlags = MeasureFlags | TextFormatFlags.EndEllipsis;
+    // TextRenderer ignores the Graphics clip without being told, which would let a row that's
+    // scrolled partly out of the list draw its text over the header.
+    private const TextFormatFlags LineFlags = MeasureFlags | TextFormatFlags.EndEllipsis | TextFormatFlags.PreserveGraphicsClipping;
 
     private readonly Action<AgentSession> _open;
     private readonly Palette _palette = Palette.ForTaskbar();
@@ -53,12 +55,12 @@ internal sealed class SessionPopup : Form
     private string? _message;
     private IReadOnlyList<PopupRow> _rows = [];
     private int _highlight = -1;
+    private int _scroll;
+    private int _visibleRows;
 
     // True once the arrow keys have moved the highlight, until the mouse moves again.
     private bool _usingKeys;
     private Point _lastMouse;
-    private int _scroll;
-    private int _visibleRows;
 
     private bool _visited;
     private DateTime? _awaySince;
@@ -120,9 +122,14 @@ internal sealed class SessionPopup : Form
 
         Relayout();
 
-        // The rows may have moved under a mouse that hasn't.
-        if (!_usingKeys && IsHandleCreated)
+        if (_usingKeys)
         {
+            // The session may have moved out of sight, and Enter would open it unseen.
+            if (_highlight >= 0) ScrollIntoView(_highlight);
+        }
+        else if (IsHandleCreated)
+        {
+            // The rows may have moved under a mouse that hasn't.
             _highlight = Bounds.Contains(Cursor.Position) ? HitTest(PointToClient(Cursor.Position)) : -1;
         }
     }
@@ -217,6 +224,13 @@ internal sealed class SessionPopup : Form
 
         _highlight = index;
         Invalidate();
+
+        // Tells a screen reader which session is highlighted now.
+        if (index >= 0 && IsHandleCreated)
+        {
+            AccessibilityNotifyClients(AccessibleEvents.Focus, index);
+            AccessibilityNotifyClients(AccessibleEvents.Selection, index);
+        }
     }
 
     private void MoveHighlight(int step)
@@ -248,6 +262,9 @@ internal sealed class SessionPopup : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        // Someone using the keys is still using the popup, wherever the mouse is.
+        _awaySince = null;
+
         switch (keyData)
         {
             case Keys.Escape:
@@ -415,11 +432,19 @@ internal sealed class SessionPopup : Form
         var title = new Rectangle(left, titleTop, right - left - (ageWidth > 0 ? ageWidth + S(8) : 0), fonts.Title.Height);
         TextRenderer.DrawText(g, session.Title, fonts.Title, title, canOpen ? _palette.Text : _palette.SubtleText, back, LineFlags);
 
-        var state = row.State;
-        if (!string.IsNullOrEmpty(session.Detail)) state = string.Format(Strings.PopupStateDetail, state, session.Detail);
-        if (!string.IsNullOrEmpty(session.Origin)) state = string.Format(Strings.PopupStateDetail, state, session.Origin);
         var stateBounds = new Rectangle(left, title.Bottom + S(2), right - left, fonts.Small.Height);
-        TextRenderer.DrawText(g, state, fonts.Small, stateBounds, _palette.SubtleText, back, LineFlags);
+        TextRenderer.DrawText(g, StateLine(row), fonts.Small, stateBounds, _palette.SubtleText, back, LineFlags);
+    }
+
+    /// <summary>Puts together the line under a session's name.</summary>
+    /// <param name="row">The session</param>
+    /// <returns>Its state, then its detail and origin if it has them, such as "working · cli"</returns>
+    private static string StateLine(PopupRow row)
+    {
+        var state = row.State;
+        if (!string.IsNullOrEmpty(row.Session.Detail)) state = string.Format(Strings.PopupStateDetail, state, row.Session.Detail);
+        if (!string.IsNullOrEmpty(row.Session.Origin)) state = string.Format(Strings.PopupStateDetail, state, row.Session.Origin);
+        return state;
     }
 
     /// <summary>
@@ -493,6 +518,104 @@ internal sealed class SessionPopup : Form
         return path;
     }
 
+    protected override AccessibleObject CreateAccessibilityInstance() => new ListAccessibleObject(this);
+
+    protected override void WndProc(ref Message m)
+    {
+        // WinForms' own UI Automation provider only finds child controls, and the rows aren't
+        // controls. Without it, UI Automation reads the rows from the accessible object below.
+        if (m.Msg == WM_GETOBJECT && (int)(long)m.LParam == UiaRootObjectId)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    /// <summary>
+    /// Describes the popup to screen readers as a list of sessions, since the rows are only
+    /// painted and there are no controls for them to find.
+    /// </summary>
+    private sealed class ListAccessibleObject : ControlAccessibleObject
+    {
+        private readonly SessionPopup _popup;
+        private IReadOnlyList<PopupRow>? _rowsSeen;
+        private RowAccessibleObject[] _children = [];
+
+        public ListAccessibleObject(SessionPopup popup) : base(popup) => _popup = popup;
+
+        public override AccessibleRole Role => AccessibleRole.List;
+
+        public override string Name => Strings.AppName;
+
+        public override string? Description => _popup._message ?? _popup._summary;
+
+        public override int GetChildCount() => Children.Length;
+
+        public override AccessibleObject? GetChild(int index) => index >= 0 && index < Children.Length ? Children[index] : null;
+
+        public override AccessibleObject? GetFocused() => GetChild(_popup._highlight) ?? this;
+
+        public override AccessibleObject? GetSelected() => GetChild(_popup._highlight);
+
+        // The same object for each row until the rows change, so a screen reader can tell
+        // it's the one it saw before.
+        private RowAccessibleObject[] Children
+        {
+            get
+            {
+                if (!ReferenceEquals(_rowsSeen, _popup._rows))
+                {
+                    _rowsSeen = _popup._rows;
+                    _children = Enumerable.Range(0, _rowsSeen.Count).Select(i => new RowAccessibleObject(_popup, this, i)).ToArray();
+                }
+                return _children;
+            }
+        }
+    }
+
+    /// <summary>One session in the list, as a screen reader sees it.</summary>
+    private sealed class RowAccessibleObject(SessionPopup popup, AccessibleObject parent, int index) : AccessibleObject
+    {
+        private PopupRow? Row => index < popup._rows.Count ? popup._rows[index] : null;
+
+        public override AccessibleObject Parent => parent;
+
+        public override AccessibleRole Role => AccessibleRole.ListItem;
+
+        // With the state in the name, as UI Automation doesn't pass on the description.
+        public override string? Name => Row is { } row ? string.Format(Strings.PopupAccessibleRow, row.Session.Title, StateLine(row)) : null;
+
+        public override string? Description => Row is { } row ? StateLine(row) : null;
+
+        public override string DefaultAction => Strings.PopupOpenAction;
+
+        public override Rectangle Bounds => popup.RectangleToScreen(Rectangle.Intersect(popup.RowBounds(index), popup.ListArea));
+
+        public override AccessibleStates State
+        {
+            get
+            {
+                var state = AccessibleStates.Selectable | AccessibleStates.Focusable;
+                if (index == popup._highlight) state |= AccessibleStates.Selected | AccessibleStates.Focused;
+                if (Row is not { } row || !SessionWindow.CanOpen(row.Session)) state |= AccessibleStates.Unavailable;
+                if (!popup.RowBounds(index).IntersectsWith(popup.ListArea)) state |= AccessibleStates.Offscreen;
+                return state;
+            }
+        }
+
+        public override void DoDefaultAction() => popup.Choose(index);
+
+        public override void Select(AccessibleSelection flags)
+        {
+            if ((flags & (AccessibleSelection.TakeFocus | AccessibleSelection.TakeSelection)) == 0) return;
+
+            popup._usingKeys = true;
+            popup.SetHighlight(index);
+            popup.ScrollIntoView(index);
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -562,6 +685,8 @@ internal sealed class SessionPopup : Form
     }
 
     private const int CS_DROPSHADOW = 0x00020000;
+    private const int WM_GETOBJECT = 0x003D;
+    private const int UiaRootObjectId = -25;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;

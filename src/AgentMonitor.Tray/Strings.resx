@@ -198,6 +198,10 @@
   <data name="OpenFailed" xml:space="preserve">
     <value>Couldn't bring this session's window to the front.</value>
   </data>
+  <data name="PopupAccessibleRow" xml:space="preserve">
+    <value>{0}, {1}</value>
+    <comment>What a screen reader says for a session in the popup list. {0} is the session's name and {1} the line under it, such as "working · cli".</comment>
+  </data>
   <data name="PopupAgeDays" xml:space="preserve">
     <value>{0}d</value>
     <comment>How long ago a session last did something, in the list that pops up when you click the tray icon. {0} is a number of days.</comment>
@@ -213,6 +217,10 @@
   <data name="PopupAgeNow" xml:space="preserve">
     <value>now</value>
     <comment>In the popup list, when a session did something less than a minute ago.</comment>
+  </data>
+  <data name="PopupOpenAction" xml:space="preserve">
+    <value>Open</value>
+    <comment>What a screen reader says clicking a session in the popup list does.</comment>
   </data>
   <data name="PopupStateDetail" xml:space="preserve">
     <value>{0} · {1}</value>
