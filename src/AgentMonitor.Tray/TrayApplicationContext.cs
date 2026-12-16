@@ -90,6 +90,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             if (e.Button == MouseButtons.Left) TogglePopup();
         };
+        _notifyIcon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ReopenAfterDoubleClick();
+        };
         _notifyIcon.BalloonTipClicked += (_, _) => OpenNotified();
 
         // Results come back to this thread through the synchronisation context, which the
@@ -161,8 +165,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Opens the session or new version whose notification was clicked, or the menu if it
-    /// could have been one of several.
+    /// Opens the session or new version whose notification was clicked. If it could have been
+    /// one of several sessions, the list of sessions opens so you can choose, and if it could
+    /// have been the new version too, the menu opens instead, as only the menu has that.
     /// </summary>
     private void OpenNotified()
     {
@@ -178,9 +183,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             OpenSession(sessions[0]);
         }
+        else if (release is not null)
+        {
+            // Without the focus, the menu wouldn't close when you click somewhere else.
+            var menu = _notifyIcon.ContextMenuStrip!;
+            SessionWindow.Focus(menu.Handle);
+            menu.Show(Cursor.Position);
+        }
         else if (sessions.Count > 0)
         {
-            ShowPopup(); // which lists them all
+            ShowPopup();
         }
     }
 
@@ -194,6 +206,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         if (Environment.TickCount64 - _popupClosedAt >= ReopenGapMs) ShowPopup();
+    }
+
+    /// <summary>
+    /// Opens the list again after a double-click. The second click's press takes the focus
+    /// from the list the first click opened, which closes it, and WinForms doesn't raise a
+    /// click when the button comes up after a double-click.
+    /// </summary>
+    private void ReopenAfterDoubleClick()
+    {
+        // Posted, so the list has closed by the time it runs: losing the focus is sent
+        // straight to this thread, and goes ahead of anything posted.
+        SynchronizationContext.Current?.Post(_ =>
+        {
+            if (_popup is null) ShowPopup();
+        }, null);
     }
 
     private void ShowPopup()

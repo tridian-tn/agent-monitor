@@ -53,6 +53,10 @@ internal sealed class SessionPopup : Form
     private string? _message;
     private IReadOnlyList<PopupRow> _rows = [];
     private int _highlight = -1;
+
+    // True once the arrow keys have moved the highlight, until the mouse moves again.
+    private bool _usingKeys;
+    private Point _lastMouse;
     private int _scroll;
     private int _visibleRows;
 
@@ -98,8 +102,9 @@ internal sealed class SessionPopup : Form
     }
 
     /// <summary>
-    /// Updates what's listed, keeping the same session highlighted. The popup grows or shrinks
-    /// from its bottom edge, so it stays next to the icon.
+    /// Updates what's listed. The highlight stays on the row under the mouse, or on the same
+    /// session if the arrow keys put it there. The popup grows or shrinks from its bottom edge,
+    /// so it stays next to the icon.
     /// </summary>
     /// <param name="summary">The line under the heading</param>
     /// <param name="message">What to show instead of the list, if there's nothing in it</param>
@@ -114,6 +119,12 @@ internal sealed class SessionPopup : Form
         _highlight = highlighted is null ? -1 : IndexOf(highlighted);
 
         Relayout();
+
+        // The rows may have moved under a mouse that hasn't.
+        if (!_usingKeys && IsHandleCreated)
+        {
+            _highlight = Bounds.Contains(Cursor.Position) ? HitTest(PointToClient(Cursor.Position)) : -1;
+        }
     }
 
     private int IndexOf(string key)
@@ -212,6 +223,7 @@ internal sealed class SessionPopup : Form
     {
         if (_rows.Count == 0) return;
 
+        _usingKeys = true;
         int index = _highlight < 0 ? (step > 0 ? -1 : _rows.Count) : _highlight;
         for (int i = index + step; i >= 0 && i < _rows.Count; i += step)
         {
@@ -258,7 +270,15 @@ internal sealed class SessionPopup : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        SetHighlight(HitTest(e.Location));
+
+        // Windows also says the mouse moved when the popup resizes under it, which shouldn't
+        // take the highlight away from the arrow keys.
+        if (Cursor.Position != _lastMouse)
+        {
+            _lastMouse = Cursor.Position;
+            _usingKeys = false;
+        }
+        if (!_usingKeys) SetHighlight(HitTest(e.Location));
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -278,6 +298,7 @@ internal sealed class SessionPopup : Form
         base.OnMouseWheel(e);
 
         _scroll = Math.Clamp(_scroll - e.Delta * S(RowHeight) / 120, 0, MaxScroll);
+        _usingKeys = false;
         SetHighlight(HitTest(e.Location));
         Invalidate();
     }
@@ -521,7 +542,11 @@ internal sealed class SessionPopup : Form
             ? new(false, Color.FromArgb(249, 249, 249), Color.FromArgb(234, 234, 234), Color.FromArgb(26, 26, 26), Color.FromArgb(96, 96, 96), Color.FromArgb(229, 229, 229))
             : new(true, Color.FromArgb(43, 43, 43), Color.FromArgb(58, 58, 58), Color.FromArgb(255, 255, 255), Color.FromArgb(171, 171, 171), Color.FromArgb(64, 64, 64));
 
-        // The taskbar follows the Windows mode, which can differ from the one apps use.
+        /// <summary>
+        /// Finds out whether the taskbar is light, which follows the Windows mode rather than
+        /// the one apps use. The two can differ.
+        /// </summary>
+        /// <returns>True for light, which is also the answer if Windows won't say</returns>
         private static bool TaskbarIsLight()
         {
             try

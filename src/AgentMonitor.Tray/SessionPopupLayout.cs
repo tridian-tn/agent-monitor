@@ -26,7 +26,14 @@ internal static class SessionPopupLayout
         return new Rectangle(x, y, size.Width, size.Height);
     }
 
-    // When the popup's too big to fit, the top or left edge wins, so its header stays on screen.
+    /// <summary>
+    /// Keeps a coordinate between two limits. When the popup's too big to fit between them, the
+    /// lower limit wins, so its top or left edge stays on screen.
+    /// </summary>
+    /// <param name="value">Where the popup would like to be</param>
+    /// <param name="min">The lowest it can be</param>
+    /// <param name="max">The highest it can be</param>
+    /// <returns>The coordinate to use</returns>
     private static int Fit(int value, int min, int max) => Math.Max(min, Math.Min(value, max));
 
     /// <summary>Describes how long ago a session last did something, as briefly as it can.</summary>
