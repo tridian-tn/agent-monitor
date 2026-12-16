@@ -23,7 +23,7 @@ internal sealed class ReadyFlashOverlay : IDisposable
     public void Flash(TrayColor color)
     {
         var screen = ActiveScreen();
-        var bounds = TopRight(screen.WorkingArea, DpiOf(screen));
+        var bounds = TopRight(screen.WorkingArea, MonitorDpi.Of(screen));
 
         if (_current is { IsDisposed: false })
         {
@@ -39,25 +39,9 @@ internal sealed class ReadyFlashOverlay : IDisposable
 
     private static Rectangle TopRight(Rectangle workingArea, int dpi)
     {
-        int diameter = Scale(Diameter, dpi);
-        int margin = Scale(Margin, dpi);
+        int diameter = MonitorDpi.Scale(Diameter, dpi);
+        int margin = MonitorDpi.Scale(Margin, dpi);
         return new(workingArea.Right - diameter - margin, workingArea.Top + margin, diameter, diameter);
-    }
-
-    private static int Scale(int value, int dpi) => (value * dpi + 48) / 96;
-
-    /// <summary>Gets the DPI of a monitor, which is 96 at 100% scaling and 120 at 125%.</summary>
-    /// <param name="screen">The monitor</param>
-    /// <returns>Its DPI, or 96 if Windows won't say</returns>
-    private static int DpiOf(Screen screen)
-    {
-        var centre = new POINT
-        {
-            X = screen.Bounds.Left + screen.Bounds.Width / 2,
-            Y = screen.Bounds.Top + screen.Bounds.Height / 2,
-        };
-        var monitor = MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST);
-        return GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 && dpi > 0 ? (int)dpi : 96;
     }
 
     private static Screen ActiveScreen()
@@ -76,22 +60,6 @@ internal sealed class ReadyFlashOverlay : IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
-
-    private const uint MONITOR_DEFAULTTONEAREST = 2;
-    private const int MDT_EFFECTIVE_DPI = 0;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
-
-    [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 
     /// <summary>The borderless, transparent, non-activating circle window itself.</summary>
     private sealed class FlashForm : Form

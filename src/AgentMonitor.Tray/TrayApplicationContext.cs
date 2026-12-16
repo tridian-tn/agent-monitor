@@ -49,6 +49,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private SettingsForm? _settingsForm;
 
+    private SessionPopup? _popup;
+    private long _popupClosedAt;
+
+    // Clicking the icon while the popup's open takes the focus away from it, which closes it
+    // before the click arrives. A click this soon after that shouldn't open it again.
+    private const int ReopenGapMs = 300;
+
     private sealed record PollResult(
         AggregateStatus Status,
         TrayColor Color,
@@ -78,6 +85,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             RebuildMenu();
             e.Cancel = false; // it starts out true if the menu was empty
+        };
+        _notifyIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) TogglePopup();
+        };
+        _notifyIcon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) ReopenAfterDoubleClick();
         };
         _notifyIcon.BalloonTipClicked += (_, _) => OpenNotified();
 
@@ -125,6 +140,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _notifyIcon.Icon = _renderer.Get(result.Color);
         _notifyIcon.Text = Truncate(string.Format(Strings.TrayTooltip, DescribeColor(result.Color), result.Status.Summary), 63);
 
+        if (_popup is not null) FillPopup(_popup, show: false);
+
         if (_settings.FlashOnReady && result.NewlyReady.Count > 0) _flash.Flash(FlashColor(result.NewlyReady));
         if (_settings.NotifyOnReady) Notify(result.NewlyReady);
     }
@@ -148,8 +165,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Opens the session or new version whose notification was clicked, or the menu if it
-    /// could have been one of several.
+    /// Opens the session or new version whose notification was clicked. If it could have been
+    /// one of several sessions, the list of sessions opens so you can choose, and if it could
+    /// have been the new version too, the menu opens instead, as only the menu has that.
     /// </summary>
     private void OpenNotified()
     {
@@ -165,14 +183,80 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             OpenSession(sessions[0]);
         }
-        else if (sessions.Count > 0)
+        else if (release is not null)
         {
-            // The menu lists them all. Without the focus, it wouldn't close when you click
-            // somewhere else.
+            // Without the focus, the menu wouldn't close when you click somewhere else.
             var menu = _notifyIcon.ContextMenuStrip!;
             SessionWindow.Focus(menu.Handle);
             menu.Show(Cursor.Position);
         }
+        else if (sessions.Count > 0)
+        {
+            ShowPopup();
+        }
+    }
+
+    /// <summary>Shows the list of sessions above the tray icon, or closes it if it's showing.</summary>
+    private void TogglePopup()
+    {
+        if (_popup is not null)
+        {
+            _popup.Close();
+            return;
+        }
+
+        if (Environment.TickCount64 - _popupClosedAt >= ReopenGapMs) ShowPopup();
+    }
+
+    /// <summary>
+    /// Opens the list again after a double-click. The second click's press takes the focus
+    /// from the list the first click opened, which closes it, and WinForms doesn't raise a
+    /// click when the button comes up after a double-click.
+    /// </summary>
+    private void ReopenAfterDoubleClick()
+    {
+        // Posted, so the list has closed by the time it runs: losing the focus is sent
+        // straight to this thread, and goes ahead of anything posted.
+        SynchronizationContext.Current?.Post(_ =>
+        {
+            if (_popup is null) ShowPopup();
+        }, null);
+    }
+
+    private void ShowPopup()
+    {
+        if (_popup is not null)
+        {
+            _popup.Activate();
+            return;
+        }
+
+        _popup = new SessionPopup(OpenSession);
+        _popup.FormClosed += (_, _) =>
+        {
+            _popup = null;
+            _popupClosedAt = Environment.TickCount64;
+        };
+        FillPopup(_popup, show: true);
+    }
+
+    /// <summary>Gives the popup the latest sessions, showing it first if it isn't already.</summary>
+    /// <param name="popup">The popup</param>
+    /// <param name="show">True to show it next to the mouse, which is on the tray icon</param>
+    private void FillPopup(SessionPopup popup, bool show)
+    {
+        string summary = _lastStatus?.Summary ?? "";
+        string? message = _lastStatus is null ? Strings.MenuChecking
+            : _lastStatus.Sessions.Count == 0 ? Strings.MenuNoSessions
+            : null;
+        var rows = _lastStatus is null
+            ? []
+            : InDisplayOrder(_lastStatus.Sessions)
+                .Select(s => new PopupRow(s, NeedsYou(s), DescribeState(s)))
+                .ToList();
+
+        if (show) popup.ShowAt(Cursor.Position, summary, message, rows);
+        else popup.SetContent(summary, message, rows);
     }
 
     private void OpenSession(AgentSession session)
@@ -281,11 +365,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         else
         {
-            // Blocked sessions go first, because they can't get any further without you.
-            var sessions = _lastStatus.Sessions
-                .OrderByDescending(s => s.Status == SessionStatus.Blocked)
-                .ThenBy(s => s.Title, StringComparer.OrdinalIgnoreCase);
-            foreach (var session in sessions)
+            foreach (var session in InDisplayOrder(_lastStatus.Sessions))
             {
                 // A single & in a menu item underlines the next letter instead of showing.
                 var item = new ToolStripMenuItem(DescribeSession(session).Replace("&", "&&"))
@@ -486,9 +566,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         Refresh();
     }
 
+    /// <summary>Puts sessions in the order the menu and the popup list them.</summary>
+    /// <param name="sessions">The sessions</param>
+    /// <returns>Blocked ones first, as they can't get any further without you, then by name</returns>
+    private static IEnumerable<AgentSession> InDisplayOrder(IEnumerable<AgentSession> sessions) => sessions
+        .OrderByDescending(s => s.Status == SessionStatus.Blocked)
+        .ThenBy(s => s.Title, StringComparer.OrdinalIgnoreCase);
+
+    private bool NeedsYou(AgentSession session) => _lastNeedsYou.Contains(SessionKey(session));
+
     private string DescribeSession(AgentSession session)
     {
-        bool needsYou = _lastNeedsYou.Contains(SessionKey(session));
+        bool needsYou = NeedsYou(session);
 
         var glyph = session.Status == SessionStatus.Blocked
             ? "⚠"                                  // blocked, seen or not
@@ -502,7 +591,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
                     _ => "·",
                 };
 
-        var state = session.Status switch
+        var state = DescribeState(session);
+        var detail = string.IsNullOrEmpty(session.Detail) ? "" : string.Format(Strings.SessionLineDetail, session.Detail);
+        var origin = string.IsNullOrEmpty(session.Origin) ? "" : string.Format(Strings.SessionLineOrigin, session.Origin);
+        return string.Format(Strings.SessionLine, glyph, session.Title, state, detail, origin);
+    }
+
+    private string DescribeState(AgentSession session)
+    {
+        bool needsYou = NeedsYou(session);
+        return session.Status switch
         {
             SessionStatus.Blocked => needsYou ? Strings.StateBlocked : Strings.StateBlockedSeen,
             _ when needsYou => Strings.StateReady,
@@ -512,10 +610,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
             SessionStatus.Error => Strings.StateError,
             _ => Strings.StateUnknown,
         };
-
-        var detail = string.IsNullOrEmpty(session.Detail) ? "" : string.Format(Strings.SessionLineDetail, session.Detail);
-        var origin = string.IsNullOrEmpty(session.Origin) ? "" : string.Format(Strings.SessionLineOrigin, session.Origin);
-        return string.Format(Strings.SessionLine, glyph, session.Title, state, detail, origin);
     }
 
     private static string DescribeColor(TrayColor color) => color switch
@@ -547,6 +641,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _notifyIcon.Dispose();
             _renderer.Dispose();
             _flash.Dispose();
+            _popup?.Dispose();
         }
         base.Dispose(disposing);
     }
