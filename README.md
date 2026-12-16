@@ -128,7 +128,7 @@ which updates the path it starts from.
 
 1. Choose **Precise mode (hooks) > Remove hooks**. Otherwise, Claude Code will keep
    trying to run a program that no longer exists.
-2. In **Settings…**, untick **Start with Windows**.
+2. In **Settings…**, untick **Start with Windows** and press **OK**.
 3. Choose **Exit** and delete the app's folder.
 
 These files may be left behind, and you can delete them:
