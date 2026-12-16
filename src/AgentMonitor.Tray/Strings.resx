@@ -140,19 +140,12 @@
   <data name="MenuAbout" xml:space="preserve">
     <value>About…</value>
   </data>
-  <data name="MenuCheckForUpdates" xml:space="preserve">
-    <value>Check for new versions</value>
-    <comment>A tickbox. When it's ticked, the app asks GitHub once a day whether there's a newer release.</comment>
-  </data>
   <data name="MenuChecking" xml:space="preserve">
     <value>Checking sessions…</value>
     <comment>Shown in the menu until the first check has finished.</comment>
   </data>
   <data name="MenuExit" xml:space="preserve">
     <value>Exit</value>
-  </data>
-  <data name="MenuFlashWhenReady" xml:space="preserve">
-    <value>Flash a circle when ready</value>
   </data>
   <data name="MenuHookSinkMissing" xml:space="preserve">
     <value>Hook sink not found</value>
@@ -163,15 +156,8 @@
   <data name="MenuNoSessions" xml:space="preserve">
     <value>No active sessions</value>
   </data>
-  <data name="MenuNotifyWhenReady" xml:space="preserve">
-    <value>Notify when ready</value>
-  </data>
   <data name="MenuOpenLog" xml:space="preserve">
     <value>Open problem log</value>
-  </data>
-  <data name="MenuOptions" xml:space="preserve">
-    <value>Options</value>
-    <comment>A submenu of tickboxes, such as "Start with Windows".</comment>
   </data>
   <data name="MenuPreciseMode" xml:space="preserve">
     <value>Precise mode (hooks)</value>
@@ -182,12 +168,8 @@
   <data name="MenuRemoveHooks" xml:space="preserve">
     <value>Remove hooks</value>
   </data>
-  <data name="MenuShowBlocked" xml:space="preserve">
-    <value>Show blocked sessions in red</value>
-    <comment>A tickbox. When it's off, sessions waiting for an approval or an answer show as finished.</comment>
-  </data>
-  <data name="MenuStartWithWindows" xml:space="preserve">
-    <value>Start with Windows</value>
+  <data name="MenuSettings" xml:space="preserve">
+    <value>Settings…</value>
   </data>
   <data name="MenuSummary" xml:space="preserve">
     <value>{0} — {1}</value>
@@ -228,6 +210,29 @@
     <value> [{0}]</value>
     <comment>{0} is what started the session, such as "cli" or "claude-desktop".</comment>
   </data>
+  <data name="SettingCheckForUpdates" xml:space="preserve">
+    <value>&amp;Check for new versions</value>
+    <comment>A tickbox in the Settings window. When it's ticked, the app asks GitHub once a day whether there's a newer release. The &amp; marks the access key.</comment>
+  </data>
+  <data name="SettingFlashWhenReady" xml:space="preserve">
+    <value>&amp;Flash a circle when ready</value>
+    <comment>A tickbox in the Settings window. The &amp; marks the access key.</comment>
+  </data>
+  <data name="SettingNotifyWhenReady" xml:space="preserve">
+    <value>&amp;Notify when ready</value>
+    <comment>A tickbox in the Settings window. The &amp; marks the access key.</comment>
+  </data>
+  <data name="SettingShowBlocked" xml:space="preserve">
+    <value>Show &amp;blocked sessions in red</value>
+    <comment>A tickbox in the Settings window. When it's off, sessions waiting for an approval or an answer show as finished. The &amp; marks the access key.</comment>
+  </data>
+  <data name="SettingStartWithWindows" xml:space="preserve">
+    <value>&amp;Start with Windows</value>
+    <comment>A tickbox in the Settings window. The &amp; marks the access key.</comment>
+  </data>
+  <data name="SettingsCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
   <data name="SettingsInvalidJson" xml:space="preserve">
     <value>{0} isn't valid JSON, so it hasn't been changed.</value>
     <comment>{0} is the path to the file. Followed by a blank line and the parser's error.</comment>
@@ -235,6 +240,13 @@
   <data name="SettingsNotObject" xml:space="preserve">
     <value>{0} isn't a JSON object, so it hasn't been changed.</value>
     <comment>{0} is the path to the file.</comment>
+  </data>
+  <data name="SettingsOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="SettingsTitle" xml:space="preserve">
+    <value>Agent Monitor Settings</value>
+    <comment>The Settings window's title bar.</comment>
   </data>
   <data name="SettingsUnexpectedFormat" xml:space="preserve">
     <value>"{0}" in {1} isn't in the expected format, so the file hasn't been changed.</value>
