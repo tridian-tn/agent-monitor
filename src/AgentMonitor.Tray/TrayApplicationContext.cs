@@ -47,6 +47,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private int _updateFailures;
     private Release? _newRelease;
 
+    private SettingsForm? _settingsForm;
+
     private sealed record PollResult(
         AggregateStatus Status,
         TrayColor Color,
@@ -255,16 +257,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private void SetCheckForUpdates(bool enabled)
-    {
-        _settings.CheckForUpdates = enabled;
-        _settings.Save();
-
-        // Turning it back on checks straight away, rather than when the last check said to.
-        _nextUpdateCheck = DateTimeOffset.MinValue;
-        if (enabled) _ = CheckForUpdateAsync();
-    }
-
     private static string SessionKey(AgentSession s) => $"{s.ProviderId}/{s.SessionId}";
 
     private void RebuildMenu()
@@ -313,7 +305,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(refresh);
 
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(BuildOptionsMenu());
+
+        var settings = new ToolStripMenuItem(Strings.MenuSettings);
+        settings.Click += (_, _) => ShowSettings();
+        menu.Items.Add(settings);
 
         var log = new ToolStripMenuItem(Strings.MenuOpenLog) { Enabled = File.Exists(Problems.Log?.FilePath) };
         log.Click += (_, _) => OpenLog();
@@ -341,66 +336,66 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(exit);
     }
 
-    /// <summary>Builds the submenu of tickboxes that change how the app behaves.</summary>
-    private ToolStripMenuItem BuildOptionsMenu()
+    /// <summary>
+    /// Opens the Settings window and applies what you chose if you press OK. If it's
+    /// already open, it's brought to the front instead, so there's never a second copy
+    /// that could save older choices over the first.
+    /// </summary>
+    private void ShowSettings()
     {
-        var menu = new ToolStripMenuItem(Strings.MenuOptions);
+        if (_settingsForm is not null)
+        {
+            _settingsForm.Activate();
+            return;
+        }
 
-        var startup = new ToolStripMenuItem(Strings.MenuStartWithWindows)
-        {
-            Checked = SafeStartupEnabled(),
-            CheckOnClick = true,
-        };
-        startup.Click += (_, _) => SetStartup(startup.Checked);
-        menu.DropDownItems.Add(startup);
+        var before = new SettingsChoices(
+            SafeStartupEnabled(),
+            _settings.NotifyOnReady,
+            _settings.FlashOnReady,
+            _settings.ShowBlocked,
+            _settings.CheckForUpdates);
 
-        var notify = new ToolStripMenuItem(Strings.MenuNotifyWhenReady)
+        using var form = new SettingsForm(before);
+        _settingsForm = form;
+        try
         {
-            Checked = _settings.NotifyOnReady,
-            CheckOnClick = true,
-        };
-        notify.Click += (_, _) =>
+            if (form.ShowDialog() == DialogResult.OK) ApplySettings(before, form.Choices);
+        }
+        finally
         {
-            _settings.NotifyOnReady = notify.Checked;
-            _settings.Save();
-        };
-        menu.DropDownItems.Add(notify);
+            _settingsForm = null;
+        }
+    }
 
-        var flash = new ToolStripMenuItem(Strings.MenuFlashWhenReady)
-        {
-            Checked = _settings.FlashOnReady,
-            CheckOnClick = true,
-        };
-        flash.Click += (_, _) =>
-        {
-            _settings.FlashOnReady = flash.Checked;
-            _settings.Save();
-        };
-        menu.DropDownItems.Add(flash);
+    /// <summary>Saves the choices from the Settings window and acts on any that changed.</summary>
+    /// <param name="before">The settings when the window opened</param>
+    /// <param name="after">The settings when you pressed OK</param>
+    private void ApplySettings(SettingsChoices before, SettingsChoices after)
+    {
+        // Writing it again while it's ticked updates the app's path, in case it's been moved.
+        if (after.StartWithWindows || before.StartWithWindows) SetStartup(after.StartWithWindows);
 
-        var blocked = new ToolStripMenuItem(Strings.MenuShowBlocked)
+        if (after == before) return;
+
+        _settings.NotifyOnReady = after.NotifyOnReady;
+        _settings.FlashOnReady = after.FlashOnReady;
+        _settings.ShowBlocked = after.ShowBlocked;
+        _settings.CheckForUpdates = after.CheckForUpdates;
+        _settings.Save();
+
+        if (after.ShowBlocked != before.ShowBlocked)
         {
-            Checked = _settings.ShowBlocked,
-            CheckOnClick = true,
-        };
-        blocked.Click += (_, _) =>
-        {
-            _settings.ShowBlocked = blocked.Checked;
-            _settings.Save();
-            _aggregator.SeparateBlocked = blocked.Checked;
+            _aggregator.SeparateBlocked = after.ShowBlocked;
             Refresh();
-        };
-        menu.DropDownItems.Add(blocked);
+        }
 
-        var updates = new ToolStripMenuItem(Strings.MenuCheckForUpdates)
+        if (after.CheckForUpdates != before.CheckForUpdates)
         {
-            Checked = _settings.CheckForUpdates,
-            CheckOnClick = true,
-        };
-        updates.Click += (_, _) => SetCheckForUpdates(updates.Checked);
-        menu.DropDownItems.Add(updates);
-
-        return menu;
+            // Turning it back on checks straight away, rather than when the last check said to.
+            _nextUpdateCheck = DateTimeOffset.MinValue;
+            if (after.CheckForUpdates) _ = CheckForUpdateAsync();
+        }
     }
 
     private static void OpenLog()

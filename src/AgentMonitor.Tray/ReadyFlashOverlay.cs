@@ -12,8 +12,9 @@ namespace AgentMonitor.Tray;
 /// </summary>
 internal sealed class ReadyFlashOverlay : IDisposable
 {
-    private const int Diameter = 120;
-    private const int Margin = 32;
+    // At 100% scaling, so 120 and 32 pixels at 125%.
+    private const int Diameter = 96;
+    private const int Margin = 26;
 
     private FlashForm? _current;
 
@@ -21,7 +22,8 @@ internal sealed class ReadyFlashOverlay : IDisposable
     /// <param name="color">The tray state to match, which is Green or Red</param>
     public void Flash(TrayColor color)
     {
-        var bounds = TopRight(ActiveScreen().WorkingArea);
+        var screen = ActiveScreen();
+        var bounds = TopRight(screen.WorkingArea, DpiOf(screen));
 
         if (_current is { IsDisposed: false })
         {
@@ -35,10 +37,28 @@ internal sealed class ReadyFlashOverlay : IDisposable
         _current.Restart(bounds, color);
     }
 
-    private static Rectangle TopRight(Rectangle workingArea) => new(
-        workingArea.Right - Diameter - Margin,
-        workingArea.Top + Margin,
-        Diameter, Diameter);
+    private static Rectangle TopRight(Rectangle workingArea, int dpi)
+    {
+        int diameter = Scale(Diameter, dpi);
+        int margin = Scale(Margin, dpi);
+        return new(workingArea.Right - diameter - margin, workingArea.Top + margin, diameter, diameter);
+    }
+
+    private static int Scale(int value, int dpi) => (value * dpi + 48) / 96;
+
+    /// <summary>Gets the DPI of a monitor, which is 96 at 100% scaling and 120 at 125%.</summary>
+    /// <param name="screen">The monitor</param>
+    /// <returns>Its DPI, or 96 if Windows won't say</returns>
+    private static int DpiOf(Screen screen)
+    {
+        var centre = new POINT
+        {
+            X = screen.Bounds.Left + screen.Bounds.Width / 2,
+            Y = screen.Bounds.Top + screen.Bounds.Height / 2,
+        };
+        var monitor = MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST);
+        return GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 && dpi > 0 ? (int)dpi : 96;
+    }
 
     private static Screen ActiveScreen()
     {
@@ -56,6 +76,22 @@ internal sealed class ReadyFlashOverlay : IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    private const uint MONITOR_DEFAULTTONEAREST = 2;
+    private const int MDT_EFFECTIVE_DPI = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 
     /// <summary>The borderless, transparent, non-activating circle window itself.</summary>
     private sealed class FlashForm : Form
@@ -142,10 +178,20 @@ internal sealed class ReadyFlashOverlay : IDisposable
             }
         }
 
-        protected override void OnLoad(EventArgs e)
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
         {
-            base.OnLoad(e);
-            // Clip the window to a circle so its corners don't paint as a coloured square.
+            // Restart already sized it for the monitor it's moving to, so WinForms mustn't
+            // scale it again.
+            e.Cancel = true;
+            base.OnDpiChanged(e);
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+
+            // Clip the window to a circle so its corners don't paint as a coloured square. The
+            // size changes when the flash restarts on a monitor with different scaling.
             using var path = new GraphicsPath();
             path.AddEllipse(0, 0, ClientSize.Width, ClientSize.Height);
             Region = new Region(path);

@@ -8,6 +8,12 @@
     <Nullable>enable</Nullable>
     <AssemblyName>AgentMonitor</AssemblyName>
     <RootNamespace>AgentMonitor.Tray</RootNamespace>
+    <!--
+      Scale each window for the monitor it's on. The default, SystemAware, scales everything
+      for the primary monitor and leaves Windows to stretch it on any other, which can catch
+      a menu or dialog at the wrong size when it opens near the edge between two monitors.
+    -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
   <ItemGroup>

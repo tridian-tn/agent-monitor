@@ -96,11 +96,11 @@ it more access. There are a few limits:
 - A command you've already allowed can show as blocked while it runs.
 - Other requests, such as for MCP tools or network access, might still show as working.
 
-### Options
+### Settings
 
-Right-click the icon and choose **Options** to tick or untick these.
+Right-click the icon and choose **Settings…** to tick or untick these, then press **OK**.
 
-| Option | Default | What it does |
+| Setting | Default | What it does |
 |---|---|---|
 | **Notify when ready** | On | Shows a notification when a session starts waiting for you, and once about each new version. |
 | **Flash a circle when ready** | On | Shows a large circle in the top-right corner of the active monitor for about five seconds when a session starts waiting for you. It's red if the session is blocked, and green if it's finished. |
@@ -121,13 +121,14 @@ look if a session is missing or shows the wrong status.
 
 Hooks and **Start with Windows** both store the app's full path. After moving the
 folder, run the app from its new location and choose **Install hooks** again, which
-replaces the old ones. Then untick **Options > Start with Windows** and tick it again.
+replaces the old ones. If **Start with Windows** is on, open **Settings…** and press **OK**,
+which updates the path it starts from.
 
 ### Uninstall
 
 1. Choose **Precise mode (hooks) > Remove hooks**. Otherwise, Claude Code will keep
    trying to run a program that no longer exists.
-2. Untick **Options > Start with Windows**.
+2. In **Settings…**, untick **Start with Windows**.
 3. Choose **Exit** and delete the app's folder.
 
 These files may be left behind, and you can delete them:
